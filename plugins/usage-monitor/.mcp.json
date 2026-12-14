@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "usage-monitor": {
+      "command": "node",
+      "cwd": ".",
+      "args": [
+        "./server.cjs"
+      ]
+    }
+  }
+}

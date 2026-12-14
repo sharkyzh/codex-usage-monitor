@@ -1,0 +1,14 @@
+{
+  "name": "usage-monitor",
+  "version": "1.1.2",
+  "description": "查看 Codex Proxy RS 今日用量和分组额度。",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Usage Monitor",
+    "shortDescription": "今日 Token、请求、缓存率、消费与额度",
+    "category": "Productivity",
+    "defaultPrompt": [
+      "打开今日用量面板"
+    ]
+  }
+}
