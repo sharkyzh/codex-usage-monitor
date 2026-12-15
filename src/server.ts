@@ -5,7 +5,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server'
 import { z } from 'zod'
 import { version } from '../package.json'
-import { Monitor, MonitorError, problemOf } from './core'
+import { limiting, Monitor, MonitorError, problemOf, shanghaiDay } from './core'
 import { providers } from './providers'
 import { AccountStore, passwordPrompt, type Account } from './windows'
 import type { AccountSummary, PanelState } from './panel'
@@ -37,7 +37,11 @@ async function state(force = false, remaining?: number): Promise<PanelState> {
   pruneMonitors(accounts)
   const account = activeId ? accounts.find(a => a.id === activeId) : undefined
   if (!account) return { sources }
-  const base: PanelState = { sources, account: summary(account), accounts: accounts.map(summary) }
+  return { sources, account: summary(account), accounts: accounts.map(summary),
+    ...await readAccount(account, 'all', force, remaining) }
+}
+
+async function readAccount(account: Account, scope: 'all' | 'usage' | 'quotas', force = false, remaining?: number) {
   try {
     let current = monitors.get(account.id)
     if (!current) {
@@ -48,20 +52,20 @@ async function state(force = false, remaining?: number): Promise<PanelState> {
     } else {
       current.account = account
     }
-    const snapshot = await current.monitor.read(force, Date.now(), remaining)
+    const snapshot = await current.monitor.read(force, Date.now(), remaining, scope)
     const newest = Math.max(snapshot.usage.at ?? 0, snapshot.quotas.at ?? 0, snapshot.rate?.at ?? 0)
     if (!snapshot.pending && monitors.get(account.id) === current && newest > current.savedAt) {
       await store.saveSnapshot(account, snapshot).then(() => { current.savedAt = newest })
         .catch(() => console.error('[usage-monitor] cache write failed'))
     }
-    return { ...base, snapshot }
+    return { snapshot }
   } catch (e) {
     const error = problemOf(e)
     if (error === 'expired') {
       monitors.delete(account.id)
       await store.clearSnapshot(account)
     }
-    return { ...base, error }
+    return { error }
   }
 }
 
@@ -138,4 +142,88 @@ registerAppTool(server, 'disconnect_account', {
   if (!next.activeId) return { sources }
   return state(false, 0)
 }))
+
+// Chat responses are visible to the model. Never pass panel state or stored accounts through.
+async function chat(get: () => Promise<Record<string, unknown>>) {
+  const result = await get().catch(e => ({ error: problemOf(e) }))
+  return {
+    content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+    structuredContent: result,
+    isError: !!result.error
+  }
+}
+
+server.registerTool('list_accounts', {
+  title: '列出用量监控账号',
+  description: '列出本机已保存的用量监控账号 ID、用户名和当前账号 ID，不验证登录是否过期。',
+  inputSchema: {}, annotations: { readOnlyHint: true, openWorldHint: false }
+}, () => chat(async () => {
+  const { activeId, accounts } = await store.readState()
+  return { activeId, accounts: accounts.map(({ id, username }) => ({ id, username })) }
+}))
+
+server.registerTool('set_active_account', {
+  title: '切换用量监控账号',
+  description: '仅在用户明确要求切换时使用。将 list_accounts 返回的账号 id 作为 accountId，切换本机所有用量面板的当前账号，不改变 Codex 登录。',
+  inputSchema: { accountId: accountIdField },
+  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
+}, ({ accountId }) => chat(async () => {
+  const { activeId } = await store.activate(accountId)
+  return { activeId }
+}))
+
+const queryFields = { accountId: accountIdField.optional(), force: z.boolean().optional() }
+server.registerTool('get_today_usage', {
+  title: '查询今日用量',
+  description: '按北京时间查询当前账号或指定 accountId 的今日 Token、请求数、实际消费和缓存率（0 到 1）。force 可强制刷新。usageError 或 cacheRateError 非空时，对应数值为旧数据或缺失。查询不切换账号。',
+  inputSchema: queryFields, annotations: { readOnlyHint: true }
+}, ({ accountId, force }) => chat(async () => {
+  const { activeId, accounts } = await store.readState()
+  pruneMonitors(accounts)
+  const account = accounts.find(a => a.id === (accountId ?? activeId))
+  if (!account) return { error: accountId ? 'account_not_found' : 'not_signed_in' }
+  const { snapshot, error } = await readAccount(account, 'usage', force)
+  if (!snapshot) return { error }
+  const { usage, rate } = snapshot
+  return {
+    accountId: account.id, date: shanghaiDay(usage.at ?? rate?.at ?? Date.now()),
+    totalTokens: usage.data?.totalTokens ?? null, requests: usage.data?.requests ?? null,
+    actualCost: usage.data?.actualCost ?? null, currency: usage.data?.currency ?? null,
+    cacheRate: rate ? rate.data : usage.data?.cacheRate ?? null,
+    usageAt: usage.at, usageError: usage.error, cacheRateAt: rate ? rate.at : usage.at,
+    cacheRateError: rate ? rate.error : usage.error,
+    error: !usage.data && rate?.data == null ? usage.error ?? rate?.error : null
+  }
+}))
+
+server.registerTool('get_quotas', {
+  title: '查询分组额度',
+  description: '查询当前账号各分组的额度、剩余金额和重置时间。可指定 accountId 或传 allAccounts=true 查询所有账号，不切换账号。force 可强制刷新，带刷新错误的数值是旧数据。',
+  inputSchema: { ...queryFields, allAccounts: z.boolean().optional() }, annotations: { readOnlyHint: true }
+}, ({ accountId, allAccounts, force }) => chat(async () => {
+  if (allAccounts && accountId) return { error: 'conflicting_account_scope' }
+  const { activeId, accounts } = await store.readState()
+  pruneMonitors(accounts)
+  const targets = allAccounts ? accounts : accounts.filter(a => a.id === (accountId ?? activeId))
+  if (!targets.length) return { error: accountId ? 'account_not_found' : 'not_signed_in' }
+  const results = await Promise.all(targets.map(async account => {
+    const { snapshot, error } = await readAccount(account, 'quotas', force)
+    const quotas = snapshot?.quotas
+    const groups = quotas?.data
+    const selected = groups?.find(q => q.id === account.group) ?? groups?.[0]
+    return {
+      accountId: account.id, selectedGroupId: selected?.id ?? null,
+      updatedAt: quotas?.at ?? null, error: error ?? quotas?.error ?? null,
+      groups: groups?.map(group => ({
+        id: group.id, name: group.name, unlimited: !group.windows.length,
+        limitingPeriod: limiting(group)?.period ?? null,
+        windows: group.windows.map(w => ({ ...w, remaining: Math.max(0, w.limit - w.used) }))
+      })) ?? null
+    }
+  }))
+  const unavailable = results.every(r => r.groups === null)
+  return { currency: 'USD', accounts: results,
+    error: unavailable ? (results.length === 1 ? results[0].error : 'quotas_unavailable') : null }
+}))
+
 void server.connect(new StdioServerTransport())

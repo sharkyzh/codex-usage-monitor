@@ -1,6 +1,6 @@
 import { App } from '@modelcontextprotocol/ext-apps'
 import { version } from '../../package.json'
-import { limiting, midnight, quotaPace, shanghaiDay, type Problem, type QuotaPace, type QuotaWindow, type Snapshot } from '../core'
+import { limiting, midnight, quotaPace, shanghaiDay, type PaceMode, type Problem, type QuotaPace, type QuotaWindow, type Snapshot } from '../core'
 import type { AccountSummary, PanelState } from '../panel'
 
 const app = new App({ name: 'usage-monitor', version })
@@ -28,6 +28,9 @@ const exactMoney = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, ma
 const periods = { daily:'日额度', weekly:'周额度', monthly:'月额度', total:'总额度' }
 const privacy = byId('privacy')
 const privacyKey = 'usage-monitor.hide-amounts'
+const paceModeBtn = byId('paceMode') as HTMLButtonElement
+const paceModeKey = 'usage-monitor.pace-mode'
+let paceMode: PaceMode = 'realtime'
 function percent(v: number, digits = 1) {
   const rounded = (v * 100).toFixed(digits)
   if (v > 0 && Number(rounded) === 0) return '<' + (10 ** -digits) + '%'
@@ -52,18 +55,34 @@ function shanghaiParts(ms: number) {
     minute: String(d.getUTCMinutes()).padStart(2, '0')
   }
 }
+function paceLabel(pace: QuotaPace, compact = false) {
+  if (pace.mode === 'day' && pace.elapsedDays != null && pace.totalDays != null) {
+    return compact ? `${pace.elapsedDays}/${pace.totalDays}天` : `第 ${pace.elapsedDays}/${pace.totalDays} 天`
+  }
+  return compact ? percent(pace.elapsedRatio) : '周期已过 ' + percent(pace.elapsedRatio)
+}
 function formatForecast(w: QuotaWindow, pace: QuotaPace, ratio: number, now: number) {
   const forecast = pace.forecast
   if (!forecast) return null
-  const paceSummary = `周期已过 ${percent(pace.elapsedRatio)}，已用 ${percent(ratio)}`
+  const paceSummary = pace.mode === 'day' && pace.elapsedDays != null && pace.totalDays != null
+    ? `第 ${pace.elapsedDays}/${pace.totalDays} 天（${percent(pace.elapsedRatio)}），已用 ${percent(ratio)}`
+    : `周期已过 ${percent(pace.elapsedRatio)}，已用 ${percent(ratio)}`
+  const rateLabel = pace.mode === 'day' ? '按本周期日均消耗估算' : '按本周期平均消耗速率估算'
   if (forecast.kind === 'sufficient') {
     return {
       text: '本周期够用',
       tone: 'safe' as const,
-      title: `按本周期平均消耗速率估算，重置前不会用完（${paceSummary}）`
+      title: `${rateLabel}，重置前不会用完（${paceSummary}）`
     }
   }
   const p = shanghaiParts(forecast.at)
+  if (pace.mode === 'day') {
+    return {
+      text: `预计 ${p.month}/${p.day} 用完`,
+      tone: (ratio >= .95 ? 'red' : 'orange') as 'red' | 'orange',
+      title: `${rateLabel}，预计 ${p.month}/${p.day} 用完（北京时间 · ${paceSummary}）`
+    }
+  }
   const sameDay = shanghaiDay(forecast.at) === shanghaiDay(now)
   const text = w.period === 'daily'
     ? (sameDay ? `预计 ${p.hour}:${p.minute} 用完` : `预计 ${p.month}/${p.day} ${p.hour}:${p.minute} 用完`)
@@ -71,7 +90,7 @@ function formatForecast(w: QuotaWindow, pace: QuotaPace, ratio: number, now: num
   return {
     text,
     tone: (ratio >= .95 ? 'red' : 'orange') as 'red' | 'orange',
-    title: `按本周期平均消耗速率估算，预计 ${p.month}/${p.day} ${p.hour}:${p.minute} 用完（北京时间 · ${paceSummary}）`
+    title: `${rateLabel}，预计 ${p.month}/${p.day} ${p.hour}:${p.minute} 用完（北京时间 · ${paceSummary}）`
   }
 }
 function resetTime(node: HTMLElement, w?: QuotaWindow) {
@@ -193,14 +212,17 @@ function drawAmounts({ usage, quotas, pending = [] }: Snapshot, selected?: strin
   byId('ratio').textContent = w ? '已用 ' + percent(ratio) : ''
   const now = Date.now()
   const quotaRef = quotas.at != null && quotas.at <= now ? quotas.at : now
-  const pace = w ? quotaPace(w, quotaRef, now) : null
+  const pace = w ? quotaPace(w, quotaRef, now, paceMode) : null
   const forecastInfo = w && pace ? formatForecast(w, pace, ratio, now) : null
   const meter = byId('meter')
   meter.style.setProperty('--percent', Math.min(100, ratio * 100) + '%')
   meter.setAttribute('aria-valuenow', String(Math.min(100, ratio * 100)))
-  const elapsedText = pace ? '周期已过 ' + percent(pace.elapsedRatio) : ''
-  meter.setAttribute('aria-valuetext', w ? byId('ratio').textContent! + (elapsedText ? '，' + elapsedText : '') : '')
-  meter.title = w ? byId('ratio').textContent! + (elapsedText ? ' · ' + elapsedText : '') : ''
+  const elapsedText = pace ? paceLabel(pace) : ''
+  const elapsedDetail = pace
+    ? (pace.mode === 'day' ? `${elapsedText}（${percent(pace.elapsedRatio)}）` : elapsedText)
+    : ''
+  meter.setAttribute('aria-valuetext', w ? byId('ratio').textContent! + (elapsedDetail ? '，' + elapsedDetail : '') : '')
+  meter.title = w ? byId('ratio').textContent! + (elapsedDetail ? ' · ' + elapsedDetail : '') : ''
   const meterPace = byId('meterPace')
   meterPace.hidden = !pace
   if (pace) meterPace.style.setProperty('--elapsed', (pace.elapsedRatio * 100).toFixed(3) + '%')
@@ -216,7 +238,14 @@ function drawAmounts({ usage, quotas, pending = [] }: Snapshot, selected?: strin
   else delete forecastNode.dataset.tone
   const paceLegend = byId('paceLegend')
   paceLegend.textContent = elapsedText
-  paceLegend.title = pace ? '竖线表示本周期已过时间比例（' + elapsedText + '）' : ''
+  const canTogglePace = !!pace && !!w && w.period !== 'daily'
+  paceModeBtn.disabled = !canTogglePace
+  paceModeBtn.dataset.mode = pace?.mode ?? 'realtime'
+  const nextPaceLabel = pace?.mode === 'day' ? '实时' : '按天'
+  paceModeBtn.title = !pace ? ''
+    : canTogglePace ? `竖线按${pace.mode === 'day' ? '天' : '实时'}计算（${elapsedDetail}），点击切换为按${nextPaceLabel}`
+    : `竖线表示本周期已过时间比例（${elapsedDetail}）`
+  paceModeBtn.setAttribute('aria-label', paceModeBtn.title)
   const others = w && group ? group.windows.filter(item => item !== w) : []
   const details = byId('otherPeriods') as HTMLDetailsElement
   details.hidden = !others.length
@@ -236,7 +265,7 @@ function drawAmounts({ usage, quotas, pending = [] }: Snapshot, selected?: strin
   byId('periodList').replaceChildren(...others.map(item => {
     const r = item.used / item.limit
     const tone = quotaTone(r)
-    const itemPace = quotaPace(item, quotaRef, now)
+    const itemPace = quotaPace(item, quotaRef, now, paceMode)
     const itemForecast = itemPace ? formatForecast(item, itemPace, r, now) : null
     const wrap = document.createElement('div')
     wrap.className = 'period-item'
@@ -256,13 +285,15 @@ function drawAmounts({ usage, quotas, pending = [] }: Snapshot, selected?: strin
     info.append(pct)
     const meta = document.createElement('span')
     meta.className = 'period-meta'
+    const metaMain = document.createElement('span')
+    metaMain.className = 'period-meta-main'
     if (itemForecast) {
       const fc = document.createElement('span')
       fc.className = 'forecast'
       fc.dataset.tone = itemForecast.tone
       fc.textContent = itemForecast.text
       fc.title = itemForecast.title
-      meta.append(fc)
+      metaMain.append(fc)
     }
     const reset = document.createElement('span')
     resetTime(reset, item)
@@ -272,11 +303,31 @@ function drawAmounts({ usage, quotas, pending = [] }: Snapshot, selected?: strin
         sep.className = 'meta-sep'
         sep.setAttribute('aria-hidden', 'true')
         sep.textContent = '·'
-        meta.append(sep)
+        metaMain.append(sep)
       }
-      meta.append(reset)
+      metaMain.append(reset)
     }
-    row.append(info, meta)
+    if (metaMain.childNodes.length) meta.append(metaMain)
+    if (itemPace && item.period !== 'daily') {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'pace-legend period-pace-btn'
+      btn.dataset.mode = itemPace.mode
+      const itemDetail = itemPace.mode === 'day'
+        ? `${paceLabel(itemPace)}（${percent(itemPace.elapsedRatio)}）`
+        : paceLabel(itemPace)
+      const nextLabel = itemPace.mode === 'day' ? '实时' : '按天'
+      btn.title = `竖线按${itemPace.mode === 'day' ? '天' : '实时'}计算（${itemDetail}），点击切换为按${nextLabel}`
+      btn.setAttribute('aria-label', btn.title)
+      const txt = document.createElement('span')
+      txt.textContent = paceLabel(itemPace, true)
+      const swap = paceModeBtn.querySelector('.pace-swap')!.cloneNode(true)
+      btn.append(txt, swap)
+      btn.onclick = togglePaceMode
+      meta.append(btn)
+    }
+    if (meta.childNodes.length) row.append(info, meta)
+    else row.append(info)
     const bar = document.createElement('div')
     bar.className = 'mini-meter'
     bar.setAttribute('aria-hidden', 'true')
@@ -289,7 +340,10 @@ function drawAmounts({ usage, quotas, pending = [] }: Snapshot, selected?: strin
       mark.className = 'meter-pace'
       mark.style.setProperty('--elapsed', (itemPace.elapsedRatio * 100).toFixed(3) + '%')
       bar.append(mark)
-      bar.title = `已用 ${percent(r)} · 周期已过 ${percent(itemPace.elapsedRatio)}`
+      const barDetail = itemPace.mode === 'day'
+        ? `${paceLabel(itemPace)}（${percent(itemPace.elapsedRatio)}）`
+        : paceLabel(itemPace)
+      bar.title = `已用 ${percent(r)} · ${barDetail}`
     }
     wrap.append(row, bar)
     return wrap
@@ -606,6 +660,17 @@ async function run(name = 'read_monitor', args: Record<string,unknown> = {}) {
     schedule()
   }
 }
+function setPaceMode(mode: PaceMode) {
+  paceMode = mode
+  if (current?.snapshot) drawAmounts(current.snapshot, current.account?.group)
+}
+function togglePaceMode() {
+  const next: PaceMode = paceMode === 'realtime' ? 'day' : 'realtime'
+  setPaceMode(next)
+  try { localStorage.setItem(paceModeKey, next) } catch { /* 仅在当前面板生效。 */ }
+}
+try { if (localStorage.getItem(paceModeKey) === 'day') paceMode = 'day' } catch { /* 宿主可能禁用本地存储。 */ }
+paceModeBtn.onclick = togglePaceMode
 function setPrivacy(hidden: boolean) {
   privacy.setAttribute('aria-pressed', String(hidden))
   privacy.title = hidden ? '显示金额' : '隐藏金额'

@@ -60,14 +60,19 @@ const MIN_FORECAST_ELAPSED: Partial<Record<QuotaWindow['period'], number>> = {
   monthly: DAY_MS
 }
 
+export type PaceMode = 'realtime' | 'day'
+
 export type QuotaForecast =
   | { kind: 'sufficient' }
   | { kind: 'exhaust', at: number }
 
 export interface QuotaPace {
+  mode: PaceMode
   startsAt: number
   resetsAt: number
   elapsedRatio: number
+  elapsedDays?: number
+  totalDays?: number
   forecast: QuotaForecast | null
 }
 
@@ -85,7 +90,7 @@ function previousShanghaiMonth(ms: number) {
   ) - SHANGHAI_OFFSET
 }
 
-export function quotaPace(window: QuotaWindow, refTime: number, now = refTime): QuotaPace | null {
+export function quotaPace(window: QuotaWindow, refTime: number, now = refTime, mode: PaceMode = 'realtime'): QuotaPace | null {
   if (!window.resetsAt || window.period === 'total' || window.limit <= 0) return null
   const resetsAt = Date.parse(window.resetsAt)
   if (!Number.isFinite(resetsAt) || now >= resetsAt) return null
@@ -96,6 +101,23 @@ export function quotaPace(window: QuotaWindow, refTime: number, now = refTime): 
   const sampleAt = Math.min(refTime, now)
   const elapsedMs = sampleAt - startsAt
   if (duration <= 0 || elapsedMs < 0 || elapsedMs >= duration) return null
+  const effectiveMode: PaceMode = mode === 'day' && window.period !== 'daily' ? 'day' : 'realtime'
+  if (effectiveMode === 'day') {
+    const totalDays = Math.max(1, Math.round(duration / DAY_MS))
+    const elapsedDays = Math.min(totalDays, Math.floor(elapsedMs / DAY_MS) + 1)
+    const elapsedRatio = elapsedDays / totalDays
+    let forecast: QuotaForecast | null = null
+    if (window.used < window.limit) {
+      const usedRatio = window.used / window.limit
+      if (usedRatio <= elapsedRatio) {
+        forecast = { kind: 'sufficient' }
+      } else {
+        const exhaustDay = Math.min(totalDays, Math.ceil(elapsedDays / usedRatio - 1e-9))
+        forecast = { kind: 'exhaust', at: startsAt + (exhaustDay - 1) * DAY_MS }
+      }
+    }
+    return { mode: 'day', startsAt, resetsAt, elapsedRatio, elapsedDays, totalDays, forecast }
+  }
   const elapsedRatio = elapsedMs / duration
   const minElapsed = MIN_FORECAST_ELAPSED[window.period] ?? 0
   let forecast: QuotaForecast | null = null
@@ -110,7 +132,7 @@ export function quotaPace(window: QuotaWindow, refTime: number, now = refTime): 
         : null
     }
   }
-  return { startsAt, resetsAt, elapsedRatio, forecast }
+  return { mode: 'realtime', startsAt, resetsAt, elapsedRatio, forecast }
 }
 
 export const shanghaiDay = (ms: number) => new Date(ms + SHANGHAI_OFFSET).toISOString().slice(0, 10)
@@ -153,7 +175,7 @@ export class Monitor {
 
   // Without a cursor callers receive the complete result. A panel passes the
   // previous pending count so completions between tool calls are never missed.
-  async read(force = false, now = Date.now(), remaining?: number): Promise<Snapshot> {
+  async read(force = false, now = Date.now(), remaining?: number, scope: 'all' | 'usage' | 'quotas' = 'all'): Promise<Snapshot> {
     if (this.day !== shanghaiDay(now)) {
       this.day = shanghaiDay(now)
       this.usage = new Cache()
@@ -162,16 +184,16 @@ export class Monitor {
       this.pending = new Map()
     }
     const pending = this.pending
-    if (!pending.size) {
-      const start = <T>(key: 'usage' | 'rate' | 'quotas', cache: Cache<T>, interval: number, get: () => Promise<T>) => {
-        if (force || now >= cache.next) {
-          pending.set(key, cache.read(now, interval, get).finally(() => { pending.delete(key) }))
-        }
+    const start = <T>(key: 'usage' | 'rate' | 'quotas', cache: Cache<T>, interval: number, get: () => Promise<T>) => {
+      if (!pending.has(key) && (force || now >= cache.next)) {
+        pending.set(key, cache.read(now, interval, get).finally(() => { pending.delete(key) }))
       }
-      const date = new Date(now)
-      start('usage', this.usage, 60000, () => this.provider.getToday(date))
-      start('quotas', this.quotas, 300000, () => this.provider.getQuotas())
-      if (this.provider.getCacheRate) start('rate', this.rate, 60000, () => this.provider.getCacheRate!(date))
+    }
+    const date = new Date(now)
+    if (scope !== 'quotas') start('usage', this.usage, 60000, () => this.provider.getToday(date))
+    if (scope !== 'usage') start('quotas', this.quotas, 300000, () => this.provider.getQuotas())
+    if (scope !== 'quotas' && this.provider.getCacheRate) {
+      start('rate', this.rate, 60000, () => this.provider.getCacheRate!(date))
     }
     if (remaining === undefined) await Promise.all(pending.values())
     else if (pending.size && (remaining === pending.size ||

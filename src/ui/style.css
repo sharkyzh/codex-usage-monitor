@@ -204,8 +204,12 @@ small[role=status]{color:var(--accent);user-select:text}
 .forecast[data-tone=safe]{color:var(--safe)}
 .forecast[data-tone=orange]{color:var(--orange)}
 .forecast[data-tone=red]{color:var(--red)}
-.pace-legend{display:inline-flex;align-items:center;gap:5px;margin-left:auto;color:var(--muted)}
-.pace-legend::before{content:"";flex:none;width:2px;height:11px;border-radius:2px;background:light-dark(color-mix(in srgb,var(--ink) 74%,var(--base)),color-mix(in srgb,var(--ink) 88%,var(--base)))}
+.pace-legend{display:inline-flex;align-items:center;gap:5px;margin-left:auto;padding:1px 6px;margin-right:-6px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font:inherit;line-height:1.4}
+.pace-legend:enabled:hover{color:var(--ink);background:var(--wash);border-color:var(--line)}
+.pace-legend:disabled{padding-inline:0;margin-right:0;opacity:1;cursor:default}
+.pace-legend .pace-swap{width:12px;height:12px;opacity:.68;stroke-width:1.6}
+.pace-legend:enabled:hover .pace-swap{opacity:1;color:var(--accent)}
+.pace-legend:disabled .pace-swap{display:none}
 #otherPeriods{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 summary{display:flex;align-items:center;gap:6px;list-style:none;width:100%;cursor:pointer;color:var(--accent);font-size:.9em;line-height:24px}
 summary::-webkit-details-marker{display:none}
@@ -222,8 +226,11 @@ summary .chev{width:14px;height:14px;flex:none;transition:transform .15s}
 .period-item{display:grid;gap:5px}
 .period-item .line{gap:4px 8px}
 .period-pct{font-weight:600;color:var(--item-gauge,var(--accent))}
-.period-meta{display:inline-flex;align-items:center;flex-wrap:wrap;gap:0 5px}
+.period-meta{display:flex;align-items:center;flex-wrap:wrap;gap:2px 6px;flex:1 0 100%;font-size:clamp(11px,1.5vw,12.5px)}
+.period-meta-main{display:inline-flex;align-items:center;flex-wrap:wrap;gap:0 4px}
 .meta-sep{opacity:.55}
+.period-pace-btn{margin-left:auto;margin-right:-4px;padding:0 5px;gap:4px}
+.period-pace-btn .pace-swap{width:11px;height:11px}
 .mini-meter{height:4px;margin-block:2px;border-radius:4px}
 .mini-meter i{display:block;height:100%;width:var(--item-percent,0%);background:var(--item-gauge,var(--accent));border-radius:inherit}
 .mini-meter .meter-pace{top:-2px;bottom:-2px;width:1.5px;box-shadow:0 0 0 1px var(--base)}
@@ -357,8 +364,7 @@ dialog form h2{display:none}
 @media(forced-colors:active){
   .scene{display:none}
   #meter i,.mini-meter i{background:Highlight;forced-color-adjust:none}
-  .meter-pace,.pace-legend::before{background:CanvasText;forced-color-adjust:none}
-  .meter-pace{box-shadow:0 0 0 1.5px Canvas}
+  .meter-pace{background:CanvasText;box-shadow:0 0 0 1.5px Canvas;forced-color-adjust:none}
   .swatch{forced-color-adjust:none}
   #palettes label:has(:checked),#accountMenu .menu-account[aria-checked=true],.saved-pick[aria-current=true]{border:2px solid Highlight}
 }

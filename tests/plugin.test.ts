@@ -36,10 +36,24 @@ test('packaged server opens globally and in threads, protects app tools and laun
     expect(show?._meta?.ui).toMatchObject({resourceUri:'ui://usage-monitor/today.html'})
     const opened = await client.callTool({name:'show_monitor',arguments:{}})
     expect(opened.isError).not.toBe(true)
-    for (const t of tools.filter(t => t.name !== 'show_monitor')) {
+    const internal = ['read_monitor', 'connect_account', 'switch_account', 'select_group', 'disconnect_account']
+    const queries = ['list_accounts', 'get_today_usage', 'get_quotas']
+    expect(tools.map(t => t.name).sort()).toEqual([...internal, ...queries, 'show_monitor', 'set_active_account'].sort())
+    for (const t of tools.filter(t => internal.includes(t.name))) {
       expect(t._meta?.ui).toMatchObject({ visibility:['app'] })
-      expect(JSON.stringify(t.inputSchema)).not.toContain('password')
     }
+    for (const t of tools.filter(t => queries.includes(t.name) || t.name === 'set_active_account')) {
+      expect(t._meta?.ui).toBeUndefined()
+      expect(t.annotations?.readOnlyHint).toBe(queries.includes(t.name))
+    }
+    for (const t of tools) expect(JSON.stringify(t.inputSchema)).not.toContain('password')
+    const list = await client.callTool({ name:'list_accounts', arguments:{} })
+    expect(list.structuredContent).toEqual({ activeId:null, accounts:[] })
+    for (const name of ['get_today_usage', 'get_quotas']) {
+      const empty = await client.callTool({ name, arguments:{} })
+      expect(empty).toMatchObject({ isError:true, structuredContent:{error:'not_signed_in'} })
+    }
+    expect((await client.callTool({ name:'set_active_account', arguments:{accountId:'invalid'} })).isError).toBe(true)
     const { contents } = await client.readResource({uri:'ui://usage-monitor/today.html'})
     expect(contents[0].mimeType).toContain('text/html')
     expect('text' in contents[0] && contents[0].text).toContain('今日用量')
@@ -56,6 +70,7 @@ test.runIf(process.platform === 'win32')('packaged server restores encrypted ses
   const delayed = new Promise<void>(resolve => { release = resolve })
   let summaryCalls = 0
   let expired = false
+  let busy = false
   const http = createServer(async (req,res) => {
     if (expired) {
       res.writeHead(401).end('{}')
@@ -63,6 +78,10 @@ test.runIf(process.platform === 'win32')('packaged server restores encrypted ses
     }
     if (req.url?.includes('overview')) await delayed
     if (req.url?.includes('summary')) summaryCalls++
+    if (busy && req.url?.includes('summary')) {
+      res.writeHead(429).end('{}')
+      return
+    }
     const groups = ['one','two'].map(id => ({ id, name:id, enabled:true, dailyLimitUsd:10, dailyUsedUsd:1 }))
     const data = req.url?.includes('groups') ? groups : req.url?.includes('summary')
       ? {totalCostUsd:'4.13',totalTokens:'2.9M',totalRequests:42} : {cost:{cachedTokenRate:.86}}
@@ -88,6 +107,17 @@ test.runIf(process.platform === 'win32')('packaged server restores encrypted ses
     expect(JSON.stringify(read)).not.toContain('cpr_admin_session')
     expect(read.content).toEqual([])
     expect(summaryCalls).toBe(1)
+    const current = await client.callTool({name:'get_today_usage',arguments:{}})
+    const before = current.structuredContent as { usageAt:number }
+    expect(before).toMatchObject({ actualCost:4.13, usageAt:expect.any(Number), usageError:null })
+    busy = true
+    const stale = await client.callTool({name:'get_today_usage',arguments:{force:true}})
+    expect(stale.structuredContent).toMatchObject({
+      actualCost:4.13, usageAt:before.usageAt, usageError:'busy',
+      cacheRate:.86, cacheRateError:null
+    })
+    expect(summaryCalls).toBe(2)
+    busy = false
     const account = (await store.read())!
     expect(await store.readSnapshot(account)).toMatchObject({usage:{data:{requests:42}}})
     expect(await store.readSnapshot({...account,username:'another'})).toBeUndefined()
@@ -129,7 +159,9 @@ test.runIf(process.platform === 'win32')('multi-account switching, global sync, 
   const storeDir = join(root, 'CodexUsageMonitor')
   const store = new AccountStore(storeDir)
   let expiredCookie = ''
+  const requests: string[] = []
   const http = createServer((req, res) => {
+    requests.push(req.url!.split('?')[0])
     const cookie = req.headers.cookie ?? ''
     if (expiredCookie && cookie === expiredCookie) {
       res.writeHead(401).end('{}')
@@ -141,7 +173,10 @@ test.runIf(process.platform === 'win32')('multi-account switching, global sync, 
       res.writeHead(401).end('{}')
       return
     }
-    const groups = (isAlice ? ['a1', 'a2'] : ['b1', 'b2']).map(id => ({ id, name: id, enabled: true, dailyLimitUsd: 10, dailyUsedUsd: 1 }))
+    const groups = isAlice ? [
+      { id:'a1', name:'开发', enabled:true, dailyLimitUsd:10, dailyUsedUsd:1, weeklyLimitUsd:30, weeklyUsedUsd:31 },
+      { id:'a2', name:'不限额', enabled:true }
+    ] : ['b1', 'b2'].map(id => ({ id, name: id, enabled: true, dailyLimitUsd: 10, dailyUsedUsd: 1 }))
     const data = req.url?.includes('groups') ? groups
       : req.url?.includes('summary')
         ? (isAlice ? { totalCostUsd: '1.25', totalTokens: '100K', totalRequests: 10 } : { totalCostUsd: '9.50', totalTokens: '500K', totalRequests: 50 })
@@ -190,8 +225,41 @@ test.runIf(process.platform === 'win32')('multi-account switching, global sync, 
       command: process.execPath, args: [resolve('plugins/usage-monitor/server.cjs')], env: spawnEnv
     }))
 
-    // Panel A loads bob (active) and saves bob's snapshot.
+    const call = (name: string, args = {}) => clientA.callTool({ name, arguments:args })
+    const list = await call('list_accounts')
+    expect(list.structuredContent).toEqual({ activeId:bobId, accounts:[
+      { id:aliceId, username:'alice' }, { id:bobId, username:'bob' }
+    ] })
+    const missing = '0000000000000000'
+    expect((await call('set_active_account', { accountId:missing })).isError).toBe(true)
+    expect((await call('get_today_usage', { accountId:missing })).isError).toBe(true)
+    expect((await call('get_quotas', { accountId:aliceId, allAccounts:true })).isError).toBe(true)
+    expect(requests).toEqual([])
+    const usage = await call('get_today_usage')
+    expect(usage.structuredContent).toMatchObject({
+      accountId:bobId, totalTokens:500000, requests:50, actualCost:9.5, currency:'USD', cacheRate:.9
+    })
+    expect(usage.content).toEqual([{ type:'text', text:JSON.stringify(usage.structuredContent) }])
+    expect(requests).toHaveLength(2)
+    const quotas = await call('get_quotas', { allAccounts:true })
+    expect(requests.slice(2)).toEqual(['/api/profile/groups', '/api/profile/groups'])
+    expect(quotas.structuredContent).toMatchObject({ accounts:[
+      { accountId:aliceId, selectedGroupId:'a1', groups:[
+        { id:'a1', limitingPeriod:'weekly', windows:[{remaining:9}, {remaining:0}] },
+        { id:'a2', unlimited:true, windows:[] }
+      ] },
+      { accountId:bobId, selectedGroupId:'b2' }
+    ] })
+    const single = await call('get_quotas', { accountId:aliceId })
+    expect(single.structuredContent).toMatchObject({ accounts:[{ accountId:aliceId }] })
+    for (const response of [list, usage, quotas, single]) {
+      expect(JSON.stringify(response)).not.toMatch(/127\.0\.0\.1|cpr_admin_session|expiresAt|session|address/)
+    }
+    expect((await store.read())?.id).toBe(bobId)
+
+    // Panel A reuses the active account's data from the chat tools.
     const bobRead = await clientA.callTool({ name: 'read_monitor', arguments: {} })
+    expect(requests).toHaveLength(4)
     expect(bobRead._meta?.panel).toMatchObject({
       account: { id: bobId, username: 'bob', group: 'b2' },
       accounts: [{ id: aliceId, username: 'alice' }, { id: bobId, username: 'bob' }],
@@ -199,8 +267,9 @@ test.runIf(process.platform === 'win32')('multi-account switching, global sync, 
     })
     expect(JSON.stringify(bobRead)).not.toContain('cpr_admin_session')
 
-    // Panel A switches globally to alice.
-    await clientA.callTool({ name: 'switch_account', arguments: { id: aliceId } })
+    // A switch from chat is visible to both panels.
+    const switched = await call('set_active_account', { accountId:aliceId })
+    expect(switched.structuredContent).toEqual({ activeId:aliceId })
     const aliceRead = await clientA.callTool({ name: 'read_monitor', arguments: {} })
     expect(aliceRead._meta?.panel).toMatchObject({
       account: { id: aliceId, username: 'alice', group: 'a1' },
@@ -229,6 +298,15 @@ test.runIf(process.platform === 'win32')('multi-account switching, global sync, 
       accounts: [{ id: aliceId, username: 'alice' }, { id: bobId, username: 'bob' }],
       error: 'expired'
     })
+    const partial = await call('get_quotas', { allAccounts:true, force:true })
+    expect(partial).toMatchObject({ isError:false, structuredContent:{ accounts:[
+      { accountId:aliceId, selectedGroupId:'a1', error:null },
+      { accountId:bobId, groups:null, error:'expired' }
+    ] } })
+    expect((await call('get_today_usage')).isError).toBe(true)
+    expect((await call('get_today_usage', { accountId:aliceId })).structuredContent)
+      .toMatchObject({ accountId:aliceId, requests:10, cacheRate:.5 })
+    expect((await store.read())?.id).toBe(bobId)
     const allAccounts = (await store.readState()).accounts
     expect(await store.readSnapshot(allAccounts.find(a => a.id === bobId)!)).toBeUndefined()
     expect(await store.readSnapshot(allAccounts.find(a => a.id === aliceId)!)).toMatchObject({ usage: { data: { requests: 10 } } })

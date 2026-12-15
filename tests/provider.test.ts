@@ -214,4 +214,34 @@ test('quotaPace computes elapsed cycle progress, linear exhaustion forecast and 
   expect(quotaPace({ period: 'total', used: 10, limit: 100, resetsAt: weekReset }, wed)).toBeNull()
   expect(quotaPace({ period: 'weekly', used: 10, limit: 100, resetsAt: weekReset }, Date.parse(weekReset))).toBeNull()
   expect(quotaPace({ period: 'weekly', used: 10, limit: 100, resetsAt: weekReset }, weekStart - 1000)).toBeNull()
+
+  // Day-step mode on weekly: 1-based elapsedDays/7, no cold-start blackout, and daily fallback to realtime
+  const day1Morning = quotaPace({ period: 'weekly', used: 20, limit: 200, resetsAt: weekReset }, weekStart + 2 * 3600000, weekStart + 2 * 3600000, 'day')
+  expect(day1Morning).toMatchObject({ mode: 'day', elapsedDays: 1, totalDays: 7, forecast: { kind: 'sufficient' } })
+  expect(day1Morning?.elapsedRatio).toBeCloseTo(1 / 7, 6)
+
+  const day1Half = quotaPace({ period: 'weekly', used: 100, limit: 200, resetsAt: weekReset }, weekStart + 2 * 3600000, weekStart + 2 * 3600000, 'day')
+  expect(day1Half?.forecast).toEqual({ kind: 'exhaust', at: weekStart + dayMs })
+
+  // Day 3 (+2d 10h): realtime is 34.5% -> 40% exhausts; day mode is 3/7 (42.9%) -> 40% is sufficient
+  const day3 = weekStart + 2 * dayMs + 10 * 3600000
+  expect(quotaPace({ period: 'weekly', used: 80, limit: 200, resetsAt: weekReset }, day3, day3, 'realtime')?.forecast?.kind).toBe('exhaust')
+  expect(quotaPace({ period: 'weekly', used: 80, limit: 200, resetsAt: weekReset }, day3, day3, 'day'))
+    .toMatchObject({ mode: 'day', elapsedDays: 3, totalDays: 7, forecast: { kind: 'sufficient' } })
+  expect(quotaPace({ period: 'weekly', used: 120, limit: 200, resetsAt: weekReset }, day3, day3, 'day')?.forecast)
+    .toEqual({ kind: 'exhaust', at: weekStart + 4 * dayMs })
+
+  // Day 7 (final day): 7/7 = 100%, remaining quota is sufficient for today
+  const day7 = weekStart + 6 * dayMs + 12 * 3600000
+  expect(quotaPace({ period: 'weekly', used: 199, limit: 200, resetsAt: weekReset }, day7, day7, 'day'))
+    .toMatchObject({ mode: 'day', elapsedDays: 7, totalDays: 7, elapsedRatio: 1, forecast: { kind: 'sufficient' } })
+
+  // Day mode on monthly uses exact month days (Feb 2026 = 28d -> Feb 15 is day 15/28)
+  const monthlyDay = quotaPace({ period: 'monthly', used: 10, limit: 100, resetsAt: febReset }, febMid, febMid, 'day')
+  expect(monthlyDay).toMatchObject({ mode: 'day', elapsedDays: 15, totalDays: 28, forecast: { kind: 'sufficient' } })
+
+  // Daily window always falls back to realtime even when mode='day' is requested
+  const dailyFallback = quotaPace({ period: 'daily', used: 25, limit: 50, resetsAt: dayReset }, dayStart + 6 * 3600000, dayStart + 6 * 3600000, 'day')
+  expect(dailyFallback?.mode).toBe('realtime')
+  expect(dailyFallback?.elapsedRatio).toBeCloseTo(0.25, 6)
 })
