@@ -12,24 +12,47 @@
       <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10"/><path d="M8 20v-5m5 8V9m6 11v-8m5 5v-5"/></svg>
       <h1>今日用量</h1>
       <span id="badge" role="status">连接中</span>
-      <button id="palette" aria-label="配色主题" title="配色主题" aria-expanded="false" aria-controls="palettes">
-        <span class="swatch" aria-hidden="true"></span>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
-      </button>
-      <button id="refresh" title="立即刷新" aria-label="立即刷新" hidden>
+      <div class="palette-wrap">
+        <button id="palette" type="button" aria-label="配色主题" title="配色主题" aria-expanded="false" aria-controls="palettes">
+          <span class="swatch" aria-hidden="true"></span>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+        </button>
+        <div id="palettes" role="radiogroup" aria-label="配色主题" hidden>
+          <label data-palette="jade"><input type="radio" name="palette" value="jade" checked><span class="swatch"></span>青瓷</label>
+          <label data-palette="ocean"><input type="radio" name="palette" value="ocean"><span class="swatch"></span>深海</label>
+          <label data-palette="iris"><input type="radio" name="palette" value="iris"><span class="swatch"></span>紫藤</label>
+          <label data-palette="apricot"><input type="radio" name="palette" value="apricot"><span class="swatch"></span>暖杏</label>
+          <label data-palette="ink"><input type="radio" name="palette" value="ink"><span class="swatch"></span>墨韵</label>
+        </div>
+      </div>
+      <button id="refresh" type="button" title="立即刷新" aria-label="立即刷新" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8.2 8.2 0 0 0-14.5-3L3 10m0-6v6h6M4 14a8.2 8.2 0 0 0 14.5 3l2.5-3m0 6v-6h-6"/></svg>
       </button>
-      <button id="settings" aria-label="账号设置" title="账号设置" hidden>
-        <svg viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>
-      </button>
+      <div id="accountWrap" class="account-wrap" hidden>
+        <button id="settings" type="button" aria-label="账号与切换" title="账号与切换" aria-haspopup="menu" aria-expanded="false" aria-controls="accountMenu">
+          <svg class="account-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+          <span id="headerAccount"></span>
+          <svg class="account-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+        </button>
+        <div id="accountMenu" role="menu" aria-label="账号切换" hidden>
+          <div id="accountMenuList"></div>
+          <div class="menu-sep" role="separator"></div>
+          <button id="menuAddAccount" class="menu-action" type="button" role="menuitem">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            <span>添加账号</span>
+          </button>
+          <button id="menuManageAccount" class="menu-action" type="button" role="menuitem">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>
+            <span>账号设置</span>
+          </button>
+        </div>
+      </div>
     </header>
-    <div id="palettes" role="radiogroup" aria-label="配色主题" hidden>
-      <label data-palette="jade"><input type="radio" name="palette" value="jade" checked><span class="swatch"></span>青瓷</label>
-      <label data-palette="ocean"><input type="radio" name="palette" value="ocean"><span class="swatch"></span>深海</label>
-      <label data-palette="iris"><input type="radio" name="palette" value="iris"><span class="swatch"></span>紫藤</label>
-      <label data-palette="apricot"><input type="radio" name="palette" value="apricot"><span class="swatch"></span>暖杏</label>
+    <div id="error" role="alert" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>
+      <span id="errorText"></span>
+      <button id="retry" type="button" hidden>重试</button>
     </div>
-    <p id="error" role="alert" hidden></p>
     <section id="stats" aria-busy="true">
       <div class="overview">
         <div class="landscape">
@@ -100,35 +123,107 @@
             </g>
           </svg>
           <dl class="spend">
-            <dt>实际消费</dt>
-            <dd id="cost">--</dd>
+            <dt>今日消费 <span>· 全部分组</span>
+              <button id="privacy" type="button" aria-label="隐藏金额" aria-pressed="false" title="隐藏金额">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/></svg>
+              </button>
+            </dt>
+            <dd><span id="cost" class="loading">--</span><small class="usageState"></small></dd>
           </dl>
         </div>
         <dl class="metrics">
-          <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>Token</dt><dd id="tokens">--</dd></div>
-          <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg>请求数</dt><dd id="requests">--</dd></div>
-          <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"/></svg>缓存率</dt><dd id="cache">--</dd></div>
+          <div class="metric-tokens"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>Token 用量</dt><dd><button id="tokens" type="button" class="loading" disabled><span id="tokenValue">--</span><svg class="copy-hint" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><svg class="copy-done" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></button><small id="tokenCopy" role="status"></small></dd></div>
+          <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg>请求次数</dt><dd><span id="requests" class="loading">--</span></dd></div>
+          <div><dt title="Token 缓存率"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"/></svg><span><span class="cachePrefix">Token </span>缓存率</span></dt><dd><span id="cache" class="loading">--</span><small id="rateState"></small></dd></div>
         </dl>
       </div>
-      <div class="quota">
-        <div class="line">
-          <select id="groups" aria-label="额度分组" hidden></select>
+      <div class="quota" aria-label="分组额度" role="group" aria-busy="true">
+        <div class="line quota-head">
+          <select id="groups" aria-label="分组额度" hidden></select>
           <span id="quotaLabel">正在连接用量服务…</span>
         </div>
-        <div id="meter" role="meter" aria-label="额度使用率" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
-        <div class="line note"><span id="left"></span><span id="reset"></span></div>
+        <small id="quotaState"></small>
+        <div class="quota-skeleton" aria-hidden="true">
+          <div class="line"><span class="skel skel-lg"></span><span class="skel skel-sm"></span></div>
+          <span class="skel skel-bar"></span>
+          <div class="line"><span class="skel skel-md"></span><span class="skel skel-sm"></span></div>
+        </div>
+        <div id="quotaValues" hidden>
+          <div class="line balance">
+            <span><span id="balanceLabel"></span> <strong id="left"></strong></span>
+            <span id="ratio"></span>
+          </div>
+          <div id="meter" role="meter" aria-label="额度使用率" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+          <div class="line note"><span id="spent"></span><span id="reset"></span></div>
+          <details id="otherPeriods" hidden>
+            <summary>
+              <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>
+              <span>其他周期</span>
+              <span id="otherPreview"></span>
+            </summary>
+            <div id="periodList"></div>
+          </details>
+        </div>
       </div>
-      <footer><span id="usageTime">用量 --</span><span id="rateTime">缓存率 --</span><span id="quotaTime">额度 --</span></footer>
+      <footer></footer>
     </section>
     <form hidden>
-      <h2>账号设置</h2>
-      <label>数据源<select id="provider" required></select></label>
-      <label>服务根地址<input id="address" type="url" placeholder="https://proxy.example.com" required maxlength="256"></label>
+      <h2>连接账号</h2>
+      <label>数据源<span id="providerName" hidden></span><select id="provider" required></select></label>
+      <label>服务根地址<input id="address" type="url" placeholder="https://proxy.example.com" required maxlength="256" aria-describedby="addressHelp"></label>
+      <p id="addressHelp" class="note">请填写服务根地址，省略 /api/v1 和查询参数。</p>
       <label>用户名<input id="username" autocomplete="username" required maxlength="256"></label>
       <p class="note">下一步在 Windows 密码框中登录。仅在本机加密保存会话。</p>
-      <button id="login" class="primary">继续登录</button>
-      <button id="logout" type="button" hidden>清除本机会话</button>
+      <div class="form-actions">
+        <button id="backSettings" type="button" hidden>返回</button>
+        <button id="login" class="primary">继续登录</button>
+      </div>
+      <button id="clearAccount" class="danger" type="button" hidden>退出登录</button>
     </form>
+    <dialog id="accountDialog" aria-labelledby="dialogTitle">
+      <div class="sheet">
+        <div class="line">
+          <h2 id="dialogTitle">账号设置</h2>
+          <button id="closeSettings" type="button" aria-label="关闭" title="关闭" autofocus>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+          </button>
+        </div>
+        <p id="dialogMessage" role="status" hidden></p>
+        <div id="accountSummary">
+          <dl>
+            <dt class="line">当前账号<span id="signedIn">已登录</span></dt>
+            <dd class="account-line"><span id="accountName"></span>
+              <button id="copyAccount" type="button" aria-label="复制账号" title="复制账号">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg>
+              </button>
+              <small id="accountCopy" role="status"></small>
+            </dd>
+            <dt>数据源</dt>
+            <dd id="accountSource"></dd>
+            <dt>服务地址</dt>
+            <dd id="accountAddress"></dd>
+          </dl>
+          <div id="savedAccountsSection" hidden>
+            <div class="line saved-head">
+              <span>已保存账号</span>
+              <span id="savedCount"></span>
+            </div>
+            <div id="savedAccountList"></div>
+          </div>
+          <button id="switchAccount" type="button" class="primary">添加账号</button>
+          <button id="logout" type="button" class="danger">退出登录</button>
+          <button id="logoutAll" type="button" class="danger subtle" hidden>退出全部账号</button>
+        </div>
+        <div id="switchForm" hidden></div>
+        <div id="logoutPrompt" hidden>
+          <p id="logoutDesc">将清除本机保存的账号信息和用量缓存。同一 Windows 用户下的其他用量面板也会退出，远程会话不受影响。</p>
+          <div class="actions">
+            <button id="cancelLogout" type="button">取消</button>
+            <button id="confirmLogout" type="button" class="danger">退出登录</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
   </main>
   <script>/*bundle*/</script>
 </body>

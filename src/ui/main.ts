@@ -1,13 +1,17 @@
 import { App } from '@modelcontextprotocol/ext-apps'
-import { limiting, midnight, type Problem, type Snapshot } from '../core'
-import type { PanelState } from '../panel'
+import { version } from '../../package.json'
+import { limiting, midnight, type Problem, type QuotaWindow, type Snapshot } from '../core'
+import type { AccountSummary, PanelState } from '../panel'
 
-const app = new App({ name: 'usage-monitor', version: '1.1.2' })
+const app = new App({ name: 'usage-monitor', version })
 const byId = (id: string) => document.getElementById(id)!
 const form = document.querySelector('form')!
+const dialog = document.querySelector('dialog')!
+const footer = document.querySelector('footer')!
 const select = (id: string) => byId(id) as HTMLSelectElement
 const input = (id: string) => byId(id) as HTMLInputElement
 const groups = select('groups')
+const quota = document.querySelector<HTMLElement>('.quota')!
 const errors: Record<Problem, string> = {
   offline: '暂时无法连接服务，请检查网络和服务地址。',
   invalid: '服务返回的数据不完整，请检查地址和接口版本。',
@@ -18,71 +22,254 @@ const errors: Record<Problem, string> = {
   cancelled: '已取消登录。',
   storage: '无法打开本机密码框或读写凭据，请检查 Windows 用户权限。'
 }
+const retryableProblems = new Set<Problem>(['offline', 'busy', 'invalid'])
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 })
-const percent = (v: number) => (v * 100).toFixed(1) + '%'
+const exactMoney = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const periods = { daily:'日额度', weekly:'周额度', monthly:'月额度', total:'总额度' }
+const privacy = byId('privacy')
+const privacyKey = 'usage-monitor.hide-amounts'
+function percent(v: number, digits = 1) {
+  const rounded = (v * 100).toFixed(digits)
+  if (v > 0 && Number(rounded) === 0) return '<' + (10 ** -digits) + '%'
+  if (v !== 1 && Number(rounded) === 100) {
+    const precise = (v * 100).toFixed(2)
+    return precise === '100.00' ? (v < 1 ? '<100%' : '>100%') : precise + '%'
+  }
+  return rounded + '%'
+}
 const time = (v: number | null) => v === null ? '--' :
   new Date(v).toLocaleTimeString('zh-CN', { timeZone:'Asia/Shanghai', hour12:false })
-function metric(id: string, value: number | null | undefined, format: (v: number) => string) {
-  byId(id).textContent = value == null ? '--' : format(value)
-  byId(id).title = value == null ? '暂不可用' : String(value)
+function age(at: number) {
+  const minutes = Math.floor((Date.now() - at) / 60000)
+  return minutes < 1 ? '刚刚' : minutes < 60 ? minutes + ' 分钟前' : Math.floor(minutes / 60) + ' 小时前'
 }
-function warning(text = '') {
-  byId('error').textContent = text
+function resetTime(node: HTMLElement, w?: QuotaWindow) {
+  node.textContent = node.title = ''
+  if (!w?.resetsAt) return
+  const reset = new Date(w.resetsAt)
+  const mins = Math.ceil((+reset - Date.now()) / 60000)
+  const days = Math.floor(mins / 1440)
+  const hours = Math.floor((mins % 1440) / 60)
+  const remMins = mins % 60
+  node.textContent = mins <= 0 ? '已到重置时间'
+    : days ? days + '天' + (hours ? hours + '小时' : '') + '后重置'
+    : (hours ? hours + '小时' : '') + (remMins ? remMins + '分' : '') + '后重置'
+  node.title = reset.toLocaleString('zh-CN', { timeZone:'Asia/Shanghai',
+    month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' }) + ' 重置（北京时间）'
+}
+function metric(id: string, value: number | null | undefined, format: (v: number) => string, loading: boolean, textId = id) {
+  const node = byId(id)
+  const textNode = byId(textId)
+  node.classList.toggle('loading', loading && value == null)
+  const formatted = value == null ? '--' : format(value)
+  textNode.textContent = formatted
+  node.title = value == null ? (loading ? '加载中' : '暂不可用') : formatted
+}
+function warning(text = '', retryable = false) {
+  byId('errorText').textContent = text
   byId('error').hidden = !text
+  byId('retry').hidden = !text || !retryable
   byId('badge').dataset.alert = String(!!text)
+}
+const quotaTone = (ratio: number) => ratio >= .95 ? 'red' : ratio >= .8 ? 'orange' : 'accent'
+const accountWrap = byId('accountWrap')
+const settingsBtn = byId('settings')
+const accountMenu = byId('accountMenu')
+function accountHost(address: string) {
+  try { return new URL(address).host }
+  catch { return address }
+}
+function savedAccounts(state?: PanelState): AccountSummary[] {
+  if (state?.accounts?.length) return state.accounts
+  return state?.account ? [state.account] : []
+}
+function closeAccountMenu(returnFocus = false) {
+  if (accountMenu.hidden) return
+  accountMenu.hidden = true
+  settingsBtn.setAttribute('aria-expanded', 'false')
+  if (returnFocus && !accountWrap.hidden) settingsBtn.focus()
+  schedule()
+}
+function openAccountMenu() {
+  if (accountWrap.hidden || busy) return
+  closePalette()
+  accountMenu.hidden = false
+  settingsBtn.setAttribute('aria-expanded', 'true')
+  const focusTarget = accountMenu.querySelector<HTMLButtonElement>('.menu-account[aria-checked="true"], button')
+  focusTarget?.focus()
+  schedule()
+}
+function syncAccountHeader(state?: PanelState) {
+  const active = state?.account
+  const accounts = savedAccounts(state)
+  accountWrap.hidden = !active
+  if (!active) closeAccountMenu()
+  byId('headerAccount').textContent = active?.username ?? ''
+  settingsBtn.title = active
+    ? (accounts.length > 1 ? `切换账号 · ${active.username}（共 ${accounts.length} 个）` : `账号与切换 · ${active.username}`)
+    : '账号与切换'
+  byId('accountMenuList').replaceChildren(...accounts.map(acc => {
+    const item = document.createElement('button')
+    item.type = 'button'
+    item.className = 'menu-account'
+    item.setAttribute('role', 'menuitemradio')
+    item.setAttribute('aria-checked', String(acc.id === active?.id))
+    item.dataset.accountId = acc.id
+    item.title = acc.username + ' · ' + acc.address
+    const text = document.createElement('span')
+    text.className = 'menu-account-text'
+    const name = document.createElement('span')
+    name.className = 'menu-account-name'
+    name.textContent = acc.username
+    const host = document.createElement('span')
+    host.className = 'menu-account-host'
+    host.textContent = accountHost(acc.address)
+    text.append(name, host)
+    item.append(text)
+    item.onclick = () => {
+      closeAccountMenu()
+      if (acc.id !== current?.account?.id) void run('switch_account', { id: acc.id })
+    }
+    return item
+  }))
+}
+function drawAmounts({ usage, quotas, pending = [] }: Snapshot, selected?: string) {
+  const hidden = privacy.getAttribute('aria-pressed') === 'true'
+  const u = usage.data
+  const unit = !u || u.currency === 'USD' ? '$' : u.currency + ' '
+  function money(n: number) {
+    if (hidden) return unit + '••.••'
+    if (n > 0 && Number(n.toPrecision(10)) < .01) return '<' + unit + '0.01'
+    return unit + (n >= 10000 ? compact.format(n) : exactMoney.format(n))
+  }
+  metric('cost', u?.actualCost, money, pending.includes('usage'))
+  if (!hidden && u?.actualCost != null) byId('cost').title = unit + u.actualCost
+  const group = quotas.data?.find(q => q.id === selected) ?? quotas.data?.[0]
+  const switching = !!group && groups.value !== group.id
+  quota.setAttribute('aria-busy', String(switching || (!quotas.data && pending.includes('quotas'))))
+  const w = switching ? undefined : limiting(group)
+  const ratio = w ? w.used / w.limit : 0
+  const color = quotaTone(ratio)
+  const hint = ratio >= 1 ? '' : ratio >= .95 ? ' · 余额不足' : ratio >= .8 ? ' · 即将用尽' : ''
+  byId('quotaLabel').textContent = switching ? '正在切换分组…' : w ? periods[w.period] + hint
+    : group ? '不限额' : quotas.data ? '暂无可用分组' : pending.includes('quotas') ? '正在读取额度…' : '额度暂不可用'
+  byId('stats').style.setProperty('--gauge', 'var(--' + color + ')')
+  byId('quotaValues').hidden = !w
+  const balanceLabel = (item: QuotaWindow) => item.used > item.limit ? '已超额' : item.used === item.limit ? '已用尽' : '剩余'
+  const balance = (item: QuotaWindow) => money(Math.abs(item.limit - item.used))
+  byId('balanceLabel').textContent = w ? balanceLabel(w) : ''
+  byId('left').textContent = w ? balance(w) : ''
+  byId('ratio').textContent = w ? '已用 ' + percent(ratio) : ''
+  const meter = byId('meter')
+  meter.style.setProperty('--percent', Math.min(100, ratio * 100) + '%')
+  meter.setAttribute('aria-valuenow', String(Math.min(100, ratio * 100)))
+  meter.setAttribute('aria-valuetext', byId('ratio').textContent!)
+  byId('spent').textContent = w ? '已用 ' + money(w.used) + ' / ' + money(w.limit) : ''
+  byId('spent').title = w && !hidden ? unit + w.used + ' / ' + unit + w.limit : ''
+  resetTime(byId('reset'), w)
+  const others = w && group ? group.windows.filter(item => item !== w) : []
+  const details = byId('otherPeriods') as HTMLDetailsElement
+  details.hidden = !others.length
+  if (details.hidden) details.open = false
+  const preview = byId('otherPreview')
+  if (others.length) {
+    preview.textContent = others.map(item => periods[item.period] + ' ' + percent(item.used / item.limit)).join(' · ')
+    const worst = Math.max(...others.map(item => item.used / item.limit))
+    if (worst >= .8) preview.dataset.tone = worst >= .95 ? 'red' : 'orange'
+    else delete preview.dataset.tone
+    preview.title = worst >= .95 ? '含余额不足周期' : worst >= .8 ? '含即将用尽周期' : ''
+  } else {
+    preview.textContent = ''
+    preview.title = ''
+    delete preview.dataset.tone
+  }
+  byId('periodList').replaceChildren(...others.map(item => {
+    const r = item.used / item.limit
+    const tone = quotaTone(r)
+    const wrap = document.createElement('div')
+    wrap.className = 'period-item'
+    wrap.style.setProperty('--item-gauge', 'var(--' + tone + ')')
+    wrap.style.setProperty('--item-percent', Math.min(100, r * 100) + '%')
+    const row = document.createElement('div')
+    row.className = 'line note'
+    const info = document.createElement('span')
+    info.append(periods[item.period] + ' · ' + balanceLabel(item) + ' ' + balance(item) + ' · ')
+    const pct = document.createElement('span')
+    pct.className = 'period-pct'
+    if (tone !== 'accent') {
+      pct.dataset.tone = tone
+      pct.title = tone === 'red' ? '余额不足' : '即将用尽'
+    }
+    pct.textContent = '已用 ' + percent(r)
+    info.append(pct)
+    const reset = document.createElement('span')
+    resetTime(reset, item)
+    row.append(info, reset)
+    const bar = document.createElement('div')
+    bar.className = 'mini-meter'
+    bar.setAttribute('aria-hidden', 'true')
+    bar.append(document.createElement('i'))
+    wrap.append(row, bar)
+    return wrap
+  }))
+  const alert = byId('badge').dataset.alert === 'true'
+  document.title = (alert ? '待更新 · ' : '') + (u?.actualCost != null && !hidden ? money(u.actualCost) : '今日用量') +
+    (w ? ' · ' + percent(ratio, 0) : '')
 }
 function draw(snapshot: Snapshot, selected?: string) {
   const { usage, quotas, rate, pending = [] } = snapshot
   const u = usage.data
-  const money = (n: number) => (u?.currency === 'USD' || !u ? '$' : u.currency + ' ') +
-    (n >= 10000 ? compact.format(n) : n.toFixed(2))
-  metric('tokens', u?.totalTokens, compact.format)
-  metric('requests', u?.requests, v => v < 10000 ? v.toLocaleString('en-US') : compact.format(v))
-  metric('cache', rate ? rate.data : u?.cacheRate, percent)
-  metric('cost', u?.actualCost, money)
+  const tokenCopy = byId('tokenCopy')
+  tokenCopy.textContent = ''
+  delete tokenCopy.dataset.mode
+  const tokens = byId('tokens') as HTMLButtonElement
+  delete tokens.dataset.copied
+  metric('tokens', u?.totalTokens, compact.format, pending.includes('usage'), 'tokenValue')
+  tokens.disabled = u?.totalTokens == null
+  if (u?.totalTokens != null) tokens.title = '点击复制 ' + u.totalTokens.toLocaleString('en-US') + ' 个 Token'
+  tokens.setAttribute('aria-label', tokens.title)
+  metric('requests', u?.requests, v => v < 10000 ? v.toLocaleString('en-US') : compact.format(v), pending.includes('usage'))
+  if (u?.requests != null) byId('requests').title = u.requests.toLocaleString('en-US')
+  metric('cache', rate ? rate.data : u?.cacheRate, percent, pending.includes(rate ? 'rate' : 'usage'))
   const all = quotas.data ?? []
-  const group = all.find(q => q.id === selected) ?? all[0]
   groups.replaceChildren(...all.map(q => new Option(q.name, q.id)))
-  if (group) groups.value = group.id
+  if (selected && all.some(q => q.id === selected)) groups.value = selected
   groups.disabled = busy || all.length < 2
-  groups.hidden = !group
-  const w = limiting(group)
-  const ratio = w ? w.used / w.limit : 0
-  const color = ratio >= .95 ? 'red' : ratio >= .8 ? 'orange' : ratio >= .6 ? 'amber' : 'safe'
-  const periods = { daily:'日额度', weekly:'周额度', monthly:'月额度', total:'总额度' }
-  byId('quotaLabel').textContent = w ? periods[w.period] + ' ' + percent(ratio)
-    : group ? '不限额' : quotas.data ? '暂无可用分组' : pending.includes('quotas') ? '正在读取额度…' : '额度暂不可用'
-  byId('stats').style.setProperty('--gauge', 'var(--' + color + ')')
-  const meter = byId('meter')
-  meter.hidden = !w
-  meter.style.setProperty('--percent', percent(Math.min(1,ratio)))
-  meter.setAttribute('aria-valuenow', String(Math.min(100, ratio * 100)))
-  byId('left').textContent = w ? '剩余 ' + money(Math.max(0,w.limit - w.used)) + ' / ' + money(w.limit) : ''
-  byId('reset').textContent = w?.resetsAt ? new Date(w.resetsAt).toLocaleString('zh-CN',
-    { timeZone:'Asia/Shanghai', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' }) + ' 重置' : ''
+  groups.hidden = !all.length
+  groups.title = groups.selectedOptions[0]?.text ?? ''
   const problem = usage.error ?? quotas.error ?? rate?.error
-  const sameTime = !problem && !pending.length && usage.at != null &&
-    time(usage.at) === time(quotas.at) && (!rate || time(usage.at) === time(rate.at))
-  byId('rateTime').hidden = !rate || sameTime
-  byId('quotaTime').hidden = sameTime
-  for (const [id, label, key] of [['usageTime','用量','usage'],['rateTime','缓存率','rate'],['quotaTime','额度','quotas']] as const) {
+  const latestAt = Math.max(usage.at ?? 0, quotas.at ?? 0, rate?.at ?? 0) || null
+  footer.textContent = latestAt == null ? (pending.length ? '' : '未获取到数据')
+    : pending.length || problem ? '各项更新时间' : age(latestAt) + '更新'
+  const times: string[] = []
+  for (const [label, key] of [['用量','usage'],['缓存率','rate'],['额度','quotas']] as const) {
     const reading = snapshot[key]
     if (!reading) continue
-    const status = pending.includes(key) ? (reading.at == null ? '加载中' : '上次')
-      : reading.error ? (reading.at == null ? '不可用' : '旧数据') : ''
-    byId(id).textContent = sameTime ? '更新时间 ' + time(reading.at) + '（北京时间）'
-      : label + ' ' + time(reading.at) + (status ? ' · ' + status : '')
-    byId(id).title = '北京时间'
+    const updating = pending.includes(key)
+    const status = updating ? '更新中' : reading.error ? (reading.at == null ? '不可用' : '旧数据') : ''
+    times.push(label + ' ' + time(reading.at) + (status ? ' · ' + status : ''))
+    const markers = key === 'usage' ? '.usageState' : key === 'rate' ? '#rateState' : '#quotaState'
+    for (const marker of document.querySelectorAll<HTMLElement>(markers)) {
+      marker.textContent = updating ? '' : status
+      marker.title = label + ' ' + time(reading.at) + '（北京时间）'
+    }
   }
-  warning(problem ? errors[problem] : '')
-  const partial = !!problem || !u || u.cacheRate === null
-  byId('badge').textContent = pending.length ? '更新中' : partial ? '部分不可用' : '已同步'
-  document.title = (problem ? '待更新 · ' : '') + (u?.actualCost != null ? money(u.actualCost) : '今日用量') +
-    (w ? ' · ' + Math.round(ratio * 100) + '%' : '')
+  footer.title = times.join(' · ') + '（北京时间）'
+  warning(problem ? errors[problem] : '', !!problem && retryableProblems.has(problem))
+  drawAmounts(snapshot, selected)
+  const badge = byId('badge')
+  const allUnavailable = !!problem && !u && !quotas.data && (!rate || rate.data == null)
+  badge.dataset.state = pending.length || (!problem && !u) ? 'idle' : ''
+  badge.textContent = pending.length ? '更新中'
+    : allUnavailable ? '暂不可用'
+    : problem ? '部分不可用'
+    : !u ? '暂无数据'
+    : '已同步'
 }
 let busy = false
 let timer: number | undefined
 let current: PanelState | undefined
+let logoutTarget: { mode: 'single', account: AccountSummary } | { mode: 'all' } = { mode: 'all' }
 function clearPreviousDay() {
   if (!current?.snapshot) return
   const snapshot = current.snapshot
@@ -92,32 +279,163 @@ function clearPreviousDay() {
   current.snapshot = { usage:{ ...empty }, rate:{ ...empty }, quotas:{ ...empty }, pending:['usage','rate','quotas'] }
   draw(current.snapshot)
 }
-function configure(state: PanelState) {
+function configure(state: PanelState, adding = false) {
   const { sources, account } = state
+  if (adding) byId('switchForm').append(form)
+  else dialog.before(form)
   form.hidden = false
+  form.querySelector('h2')!.textContent = adding ? '添加账号' : account ? '重新登录' : '连接账号'
   select('provider').replaceChildren(...sources.map(p => new Option(p.name, p.id)))
   if (account) select('provider').value = account.provider
+  select('provider').hidden = sources.length === 1
+  byId('providerName').hidden = sources.length !== 1
+  byId('providerName').textContent = sources[0]?.name ?? ''
   input('address').value = account?.address ?? ''
-  input('username').value = account?.username ?? ''
-  byId('logout').hidden = !account
+  input('username').value = adding ? '' : account?.username ?? ''
+  byId('backSettings').hidden = !adding
+  byId('clearAccount').hidden = adding || !account
+  byId('clearAccount').textContent = savedAccounts(state).length > 1 ? '移除此账号' : '退出登录'
+}
+function dialogMessage(text = '', alert = false) {
+  const message = byId('dialogMessage')
+  message.textContent = text
+  message.hidden = !text
+  message.dataset.alert = String(alert)
+}
+function renderSavedAccounts(accounts: AccountSummary[], activeId: string) {
+  const section = byId('savedAccountsSection')
+  section.hidden = accounts.length < 2
+  if (section.hidden) return
+  byId('savedCount').textContent = accounts.length + ' 个'
+  byId('savedAccountList').replaceChildren(...accounts.map(acc => {
+    const row = document.createElement('div')
+    row.className = 'saved-row'
+    const pick = document.createElement('button')
+    pick.type = 'button'
+    pick.className = 'saved-pick'
+    pick.dataset.accountId = acc.id
+    pick.title = acc.username + ' · ' + acc.address
+    if (acc.id === activeId) pick.setAttribute('aria-current', 'true')
+    const text = document.createElement('span')
+    text.className = 'menu-account-text'
+    const name = document.createElement('span')
+    name.className = 'menu-account-name'
+    name.textContent = acc.username
+    const host = document.createElement('span')
+    host.className = 'menu-account-host'
+    host.textContent = accountHost(acc.address)
+    text.append(name, host)
+    pick.append(text)
+    pick.onclick = () => {
+      if (acc.id !== current?.account?.id) void run('switch_account', { id: acc.id })
+    }
+    const remove = document.createElement('button')
+    remove.type = 'button'
+    remove.className = 'saved-remove'
+    remove.setAttribute('aria-label', '移除账号 ' + acc.username)
+    remove.title = '移除账号 ' + acc.username
+    remove.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>'
+    remove.onclick = () => showSettings('logoutPrompt', { mode: 'single', account: acc })
+    row.append(pick, remove)
+    return row
+  }))
+}
+function showSettings(view: 'accountSummary' | 'switchForm' | 'logoutPrompt',
+  target?: { mode: 'single', account: AccountSummary } | { mode: 'all' }) {
+  if (!current?.account) return
+  closeAccountMenu()
+  closePalette()
+  const { account, sources } = current
+  const accounts = savedAccounts(current)
+  dialogMessage()
+  byId('accountSummary').hidden = view !== 'accountSummary'
+  byId('switchForm').hidden = view !== 'switchForm'
+  byId('logoutPrompt').hidden = view !== 'logoutPrompt'
+  if (view === 'accountSummary') {
+    byId('dialogTitle').textContent = '账号设置'
+    byId('accountName').textContent = account.username
+    byId('accountCopy').textContent = ''
+    const signedIn = byId('signedIn')
+    if (!current.snapshot && current.error === 'expired') {
+      signedIn.textContent = '已过期'
+      signedIn.dataset.state = 'expired'
+    } else {
+      signedIn.textContent = '已登录'
+      delete signedIn.dataset.state
+    }
+    byId('accountSource').textContent = sources.find(p => p.id === account.provider)?.name ?? account.provider
+    byId('accountAddress').textContent = account.address
+    renderSavedAccounts(accounts, account.id)
+    byId('logout').textContent = accounts.length > 1 ? '退出当前账号' : '退出登录'
+    byId('logoutAll').hidden = accounts.length < 2
+  } else if (view === 'switchForm') {
+    byId('dialogTitle').textContent = '添加账号'
+    configure(current, true)
+  } else {
+    logoutTarget = target ?? { mode: 'single', account }
+    const clearAll = logoutTarget.mode === 'all' || accounts.length <= 1
+    if (logoutTarget.mode === 'all' && accounts.length > 1) {
+      byId('dialogTitle').textContent = '确认退出全部账号？'
+      byId('logoutDesc').textContent = '将清除本机保存的所有账号信息和用量缓存。同一 Windows 用户下的其他用量面板也会退出，远程会话不受影响。'
+      byId('confirmLogout').textContent = '退出全部'
+    } else if (clearAll) {
+      byId('dialogTitle').textContent = '确认退出登录？'
+      byId('logoutDesc').textContent = '将清除本机保存的账号信息和用量缓存。同一 Windows 用户下的其他用量面板也会退出，远程会话不受影响。'
+      byId('confirmLogout').textContent = '退出登录'
+    } else {
+      const targetAccount = logoutTarget.mode === 'single' ? logoutTarget.account : account
+      const isCurrent = targetAccount.id === account.id
+      byId('dialogTitle').textContent = '确认移除账号？'
+      byId('logoutDesc').textContent = `将移除账号 ${targetAccount.username} 的本机登录信息和缓存${isCurrent ? '，并自动切换到其他已保存账号' : ''}。同一 Windows 用户下的其他用量面板将同步更新。`
+      byId('confirmLogout').textContent = '移除账号'
+    }
+  }
+  if (!dialog.open) dialog.showModal()
+  if (view === 'switchForm') input('username').focus()
+  if (view === 'logoutPrompt') byId('cancelLogout').focus()
+  schedule()
+}
+function closeSettings(returnFocus = false) {
+  if (!dialog.open) return
+  if (dialog.contains(form)) form.hidden = true
+  dialog.close()
+  if (returnFocus && !accountWrap.hidden) settingsBtn.focus()
+  schedule()
 }
 function schedule() {
   window.clearTimeout(timer)
-  if (document.hidden || !form.hidden || busy) return
+  if (document.hidden || dialog.open || !accountMenu.hidden || !form.hidden || busy) return
   timer = window.setTimeout(() => run(), Math.min(60000, midnight(Date.now()) + 86400000 - Date.now() + 50))
 }
 async function run(name = 'read_monitor', args: Record<string,unknown> = {}) {
   if (busy) return
   busy = true
+  closeAccountMenu()
   window.clearTimeout(timer)
   clearPreviousDay()
   byId('stats').setAttribute('aria-busy', 'true')
+  const prevConfirmText = byId('confirmLogout').textContent
   if (name === 'read_monitor' && !current) byId('quotaLabel').textContent = '正在读取今日用量和额度…'
-  byId('badge').textContent = name === 'connect_account' ? '等待登录' : '更新中'
-  const actions = document.querySelectorAll<HTMLButtonElement>('button:not(#palette)')
+  if (name === 'connect_account') byId('login').textContent = '等待密码框登录…'
+  if (name === 'disconnect_account') byId('confirmLogout').textContent = '正在退出…'
+  if (dialog.open) dialogMessage(
+    name === 'connect_account' ? '请在 Windows 密码框中登录…'
+      : name === 'switch_account' ? '正在切换账号…'
+      : '正在退出登录…'
+  )
+  else {
+    byId('badge').dataset.state = 'idle'
+    byId('badge').textContent = name === 'connect_account' ? '等待登录'
+      : name === 'switch_account' ? '切换中' : '更新中'
+  }
+  const actions = document.querySelectorAll<HTMLButtonElement>('header button:not(#palette), #retry, form button, dialog button')
   actions.forEach(b => b.disabled = true)
   groups.disabled = true
-  const previousGroup = current?.account?.group ?? current?.snapshot?.quotas.data?.[0]?.id
+  if (name === 'select_group' && current?.snapshot && groups.selectedOptions.length) {
+    groups.title = groups.selectedOptions[0].text
+    byId('quotaState').textContent = ''
+    drawAmounts(current.snapshot, current.account?.group)
+  }
   try {
     let state: PanelState
     let tool = name
@@ -136,8 +454,13 @@ async function run(name = 'read_monitor', args: Record<string,unknown> = {}) {
         params = { remaining: 0 }
         continue
       }
+      if (current?.account?.id && state.account?.id && current.account.id !== state.account.id) {
+        (byId('otherPeriods') as HTMLDetailsElement).open = false
+      }
       current = state
-      byId('stats').hidden = byId('settings').hidden = byId('refresh').hidden = false
+      syncAccountHeader(state)
+      closeSettings()
+      byId('stats').hidden = byId('refresh').hidden = false
       form.hidden = true
       draw(state.snapshot, state.account?.group)
       if (!state.snapshot.pending?.length) return
@@ -145,66 +468,173 @@ async function run(name = 'read_monitor', args: Record<string,unknown> = {}) {
       params = { remaining: state.snapshot.pending.length }
     }
     if (state.error && !state.account && tool !== 'read_monitor') {
-      warning(errors[state.error])
+      if (dialog.open) {
+        dialogMessage(errors[state.error], true)
+        return
+      }
+      if (name === 'select_group' && current?.snapshot) draw(current.snapshot, current.account?.group)
+      warning(errors[state.error], retryableProblems.has(state.error))
+      byId('badge').dataset.state = ''
       byId('badge').textContent = '未完成'
-      if (name === 'select_group' && previousGroup) groups.value = previousGroup
       return
     }
     current = state
-    byId('stats').hidden = byId('settings').hidden = true
+    syncAccountHeader(state)
+    closeSettings()
+    byId('stats').hidden = true
     byId('refresh').hidden = !state.error
     document.title = '今日用量'
+    byId('badge').dataset.state = state.error ? '' : 'idle'
     byId('badge').textContent = state.error ? '需处理' : '未登录'
-    warning(state.error ? errors[state.error] : '')
+    warning(state.error ? errors[state.error] : '', !!state.error && retryableProblems.has(state.error))
     configure(state)
   } catch {
-    if (name === 'select_group' && previousGroup) groups.value = previousGroup
-    if (!current) byId('quotaLabel').textContent = '额度暂不可用'
-    if (current?.snapshot?.pending) {
+    if (dialog.open) {
+      dialogMessage('插件响应超时或操作失败，请关闭弹窗并刷新确认账号状态。', true)
+      return
+    }
+    if (!current) {
+      byId('quotaLabel').textContent = '额度暂不可用'
+      quota.setAttribute('aria-busy', 'false')
+      footer.textContent = '未获取到数据'
+      document.querySelectorAll('.loading').forEach(node => node.classList.remove('loading'))
+    }
+    if (current?.snapshot) {
       const snapshot = current.snapshot
-      for (const key of snapshot.pending ?? []) {
+      for (const key of snapshot.pending ?? (name === 'read_monitor' ? ['usage','rate','quotas'] as const : [])) {
         const reading = snapshot[key]
         if (reading) reading.error = 'offline'
       }
       delete snapshot.pending
       draw(snapshot, current.account?.group)
     }
-    warning('插件响应超时或读取失败，请点击刷新重试。')
+    warning('插件响应超时或读取失败，请点击重试。', true)
+    byId('badge').dataset.state = ''
     byId('badge').textContent = '未更新'
     byId('refresh').hidden = false
     document.title = '用量未更新'
   } finally {
     busy = false
+    byId('login').textContent = '继续登录'
+    byId('confirmLogout').textContent = prevConfirmText || '退出登录'
     byId('stats').setAttribute('aria-busy', 'false')
     groups.disabled = groups.options.length < 2
     actions.forEach(b => b.disabled = false)
+    document.querySelectorAll<HTMLButtonElement>('header button:not(#palette), dialog button').forEach(b => b.disabled = false)
     schedule()
   }
 }
-byId('refresh').onclick = () => run('read_monitor', { force:true })
-byId('settings').onclick = () => {
-  if (!current) return
-  if (form.hidden) configure(current)
-  else form.hidden = true
-  schedule()
+function setPrivacy(hidden: boolean) {
+  privacy.setAttribute('aria-pressed', String(hidden))
+  privacy.title = hidden ? '显示金额' : '隐藏金额'
+  if (current?.snapshot) drawAmounts(current.snapshot, current.account?.group)
 }
-groups.onchange = () => run('select_group', { id:groups.value })
+try { setPrivacy(localStorage.getItem(privacyKey) === 'true') } catch { /* 宿主可能禁用本地存储。 */ }
+privacy.onclick = () => {
+  const hidden = privacy.getAttribute('aria-pressed') !== 'true'
+  setPrivacy(hidden)
+  try { localStorage.setItem(privacyKey, String(hidden)) } catch { /* 仅在当前面板生效。 */ }
+}
+async function copyValue(value: string, status: HTMLElement) {
+  const isToken = status.id === 'tokenCopy'
+  try {
+    await navigator.clipboard.writeText(value)
+    if (isToken) {
+      status.dataset.mode = 'toast'
+      byId('tokens').dataset.copied = 'true'
+    }
+    status.textContent = '已复制'
+    window.setTimeout(() => {
+      if (status.textContent === '已复制') {
+        status.textContent = ''
+        delete status.dataset.mode
+        if (isToken) delete byId('tokens').dataset.copied
+      }
+    }, 1800)
+  } catch {
+    delete status.dataset.mode
+    if (isToken) delete byId('tokens').dataset.copied
+    status.textContent = isToken ? '请手动复制 ' + value : '请手动复制账号'
+  }
+}
+byId('tokens').onclick = () => {
+  const total = current?.snapshot?.usage.data?.totalTokens
+  if (total != null) void copyValue(String(total), byId('tokenCopy'))
+}
+byId('copyAccount').onclick = () => void copyValue(byId('accountName').textContent!, byId('accountCopy'))
+byId('refresh').onclick = byId('retry').onclick = () => run('read_monitor', { force:true })
+settingsBtn.onclick = () => {
+  if (!accountMenu.hidden) closeAccountMenu()
+  else openAccountMenu()
+}
+accountMenu.onkeydown = e => {
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    closeAccountMenu(true)
+    return
+  }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    const items = [...accountMenu.querySelectorAll<HTMLButtonElement>('button')]
+    if (!items.length) return
+    const index = items.indexOf(document.activeElement as HTMLButtonElement)
+    const next = (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+    items[next].focus()
+  }
+}
+function dismissAccountMenu(e: Event) {
+  if (!accountMenu.hidden && !e.composedPath().includes(accountWrap)) closeAccountMenu()
+}
+document.addEventListener('pointerdown', dismissAccountMenu)
+document.addEventListener('focusin', dismissAccountMenu)
+byId('menuAddAccount').onclick = () => showSettings('switchForm')
+byId('menuManageAccount').onclick = () => showSettings('accountSummary')
+byId('switchAccount').onclick = () => showSettings('switchForm')
+byId('backSettings').onclick = () => {
+  showSettings('accountSummary')
+  byId('switchAccount').focus()
+}
+byId('logout').onclick = byId('clearAccount').onclick = () => {
+  if (current?.account) showSettings('logoutPrompt', { mode: 'single', account: current.account })
+}
+byId('logoutAll').onclick = () => showSettings('logoutPrompt', { mode: 'all' })
+byId('cancelLogout').onclick = () => {
+  if (!current?.snapshot) return closeSettings()
+  showSettings('accountSummary')
+  byId(logoutTarget.mode === 'all' ? 'logoutAll' : 'logout').focus()
+}
+byId('confirmLogout').onclick = () => run('disconnect_account',
+  logoutTarget.mode === 'all' ? { all: true } : { id: logoutTarget.account.id })
+byId('closeSettings').onclick = () => closeSettings(true)
+dialog.oncancel = e => {
+  e.preventDefault()
+  if (!busy) closeSettings(true)
+}
+dialog.onclick = e => {
+  if (!busy && e.target === dialog) closeSettings(true)
+}
+groups.onchange = () => run('select_group', { id:groups.value, ...(current?.account?.id ? { accountId: current.account.id } : {}) })
 form.onsubmit = e => {
   e.preventDefault()
   void run('connect_account', { provider:select('provider').value, address:input('address').value.trim(),
     username:input('username').value.trim() })
 }
-byId('logout').onclick = () => run('disconnect_account')
 document.onvisibilitychange = () => {
-  if (!document.hidden && form.hidden) void run()
+  if (!document.hidden && !dialog.open && accountMenu.hidden && form.hidden) void run()
   else schedule()
 }
 const palette = byId('palette')
 const palettes = byId('palettes')
 const paletteKey = 'usage-monitor.palette'
 const choices = palettes.querySelectorAll<HTMLInputElement>('input')
+function withoutTransition(update: () => void) {
+  document.documentElement.dataset.switching = ''
+  update()
+  void document.documentElement.offsetHeight
+  delete document.documentElement.dataset.switching
+}
 function applyPalette(choice: HTMLInputElement) {
-  document.documentElement.dataset.palette = choice.value
+  withoutTransition(() => { document.documentElement.dataset.palette = choice.value })
   palette.title = '配色主题 · ' + choice.parentElement!.textContent
 }
 try {
@@ -212,24 +642,40 @@ try {
   choices.forEach(choice => { if (choice.value === saved) choice.checked = true })
 } catch { /* 宿主可能禁用本地存储。 */ }
 applyPalette(palettes.querySelector<HTMLInputElement>(':checked')!)
+function closePalette(returnFocus = false) {
+  palettes.hidden = true
+  palette.setAttribute('aria-expanded', 'false')
+  if (returnFocus) palette.focus()
+}
 choices.forEach(choice => {
   choice.onchange = () => {
     applyPalette(choice)
     try { localStorage.setItem(paletteKey, choice.value) } catch { /* 仅在当前面板生效。 */ }
   }
+  choice.onclick = e => { if (e.detail) closePalette(true) }
 })
 palette.onclick = () => {
-  palettes.hidden = !palettes.hidden
-  palette.setAttribute('aria-expanded', String(!palettes.hidden))
+  if (!palettes.hidden) return closePalette()
+  closeAccountMenu()
+  palettes.hidden = false
+  palette.setAttribute('aria-expanded', 'true')
+  palettes.querySelector<HTMLInputElement>(':checked')!.focus()
 }
 palettes.onkeydown = e => {
-  if (e.key === 'Escape') {
-    palette.click()
-    palette.focus()
+  if (['Escape','Enter',' '].includes(e.key)) {
+    e.preventDefault()
+    closePalette(true)
   }
 }
+function dismissPalette(e: Event) {
+  if (!palettes.hidden && !e.composedPath().includes(palette) && !e.composedPath().includes(palettes)) closePalette()
+}
+document.addEventListener('pointerdown', dismissPalette)
+document.addEventListener('focusin', dismissPalette)
 function theme(value?: string) {
-  if (value) document.documentElement.style.colorScheme = value
+  if (value && document.documentElement.style.colorScheme !== value) {
+    withoutTransition(() => { document.documentElement.style.colorScheme = value })
+  }
 }
 app.onhostcontextchanged = ctx => theme(ctx.theme)
 app.connect().then(() => {
@@ -237,6 +683,7 @@ app.connect().then(() => {
   return run()
 }).catch(() => {
   byId('stats').hidden = true
+  byId('badge').dataset.state = ''
   byId('badge').textContent = '未连接'
   warning('请在支持 MCP Apps 的 Codex 面板中打开。')
 })
