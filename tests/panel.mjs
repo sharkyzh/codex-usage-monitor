@@ -90,7 +90,7 @@ try {
               data:{totalTokens:12863521,requests:1286,cacheRate:.865,actualCost:perCost ?? window.cost ?? 32.68,currency:'USD'} },
             rate:{ at:window.delayedRate ? at-60000 : at,error:window.staleRate?'offline':null,data:.865 },
             quotas:{ at,error:window.staleQuota?'offline':null,data:[
-              {id:'pro',name:'模拟分组 Pro',windows:[{period:'daily',used:window.used ?? 32.68,limit:50,resetsAt:'2026-12-14T16:00:00Z'}]},
+              {id:'pro',name:'模拟分组 Pro',windows:window.customWindows ?? [{period:'daily',used:window.used ?? 32.68,limit:50,resetsAt:'2026-12-14T16:00:00Z'}]},
               {id:'other',name:'模拟分组 Plus',windows:[{period:'weekly',used:123,limit:100,resetsAt:null}]},
               {id:'unlimited',name:'一个用于检查窄面板显示的超长分组名称',windows:[]}
             ] }
@@ -166,6 +166,10 @@ try {
   assert.equal(await el('#spent').innerText(),'已用 $32.68 / $50.00')
   assert.match(await el('#reset').innerText(),/13小时28分后重置/)
   assert.match(await el('#reset').getAttribute('title'),/00:00 重置（北京时间）/)
+  assert.ok(await el('#meterPace').isVisible())
+  assert.equal(await el('#forecast').innerText(),'预计 16:07 用完')
+  assert.equal(await el('#forecast').getAttribute('data-tone'),'orange')
+  assert.equal(await el('#paceLegend').innerText(),'周期已过 43.9%')
   assert.equal(await el('footer').innerText(),'刚刚更新')
   assert.match(await el('footer').getAttribute('title'),/用量 10:32:.*北京时间/)
   await el('main').screenshot({path:'artifacts/overview.png'})
@@ -321,8 +325,10 @@ try {
   assert.equal(await el('#otherPreview').innerText(),'周额度 37.5%')
   await el('#otherPeriods summary').click()
   assert.match(await el('#periodList').innerText(),/周额度 · 剩余 \$125\.00 · 已用 37\.5%/)
+  assert.match(await el('#periodList').innerText(),/预计 12\/15 用完/)
   assert.match(await el('#periodList').innerText(),/6天13小时后重置/)
   assert.equal(await el('#periodList .mini-meter').count(),1)
+  assert.equal(await el('#periodList .mini-meter .meter-pace').count(),1)
   await el('body').screenshot({path:'artifacts/periods.png'})
   await refreshWith({stale:true,cost:9999.99})
   assert.ok(await el('#periodList').isVisible())
@@ -342,8 +348,28 @@ try {
   await refreshWith({cost:0,used:50,multiPeriod:false})
   assert.equal(await el('#cost').innerText(),'$0.00')
   assert.equal(await el('#balanceLabel').innerText(),'已用尽')
+  assert.ok(await el('#meterPace').isVisible())
+  assert.equal(await el('#forecast').innerText(),'')
   assert.ok(await el('#otherPeriods').isHidden())
-  await refreshWith({cost:32.68,used:32.68,holdGroup:true})
+  // Weekly-only scenarios: healthy pace ("本周期够用"), over-pace date, same-day exhaustion, and cold-start suppression.
+  await refreshWith({cost:20,customWindows:[{period:'weekly',used:40,limit:200,resetsAt:'2026-12-18T16:00:00Z'}]})
+  assert.equal(await el('#quotaLabel').innerText(),'周额度')
+  assert.ok(await el('#meterPace').isVisible())
+  assert.equal(await el('#forecast').innerText(),'本周期够用')
+  assert.equal(await el('#forecast').getAttribute('data-tone'),'safe')
+  assert.match(await el('#paceLegend').innerText(),/周期已过 34\.9%/)
+  assert.ok(await el('footer').evaluate(node => node.getBoundingClientRect().bottom <= innerHeight))
+  await el('body').screenshot({path:'artifacts/weekly-sufficient-720.png'})
+  await refreshWith({cost:120,customWindows:[{period:'weekly',used:120,limit:200,resetsAt:'2026-12-18T16:00:00Z'}]})
+  assert.equal(await el('#forecast').innerText(),'预计 12/16 用完')
+  assert.equal(await el('#forecast').getAttribute('data-tone'),'orange')
+  await el('body').screenshot({path:'artifacts/weekly-exhaust-720.png'})
+  await refreshWith({cost:150,customWindows:[{period:'weekly',used:150,limit:200,resetsAt:'2026-12-20T16:00:00Z'}]})
+  assert.match(await el('#forecast').innerText(),/^预计今日 \d{2}:\d{2} 用完$/)
+  await refreshWith({cost:10,customWindows:[{period:'weekly',used:10,limit:200,resetsAt:'2026-12-21T00:00:00Z'}]})
+  assert.ok(await el('#meterPace').isVisible())
+  assert.equal(await el('#forecast').innerText(),'')
+  await refreshWith({cost:32.68,used:32.68,customWindows:null,holdGroup:true})
   await page.setViewportSize({width:260,height:620})
   await el('#groups').selectOption('other')
   await page.waitForFunction(() => !!window.finishGroup)
@@ -371,6 +397,8 @@ try {
   await el('#groups').selectOption('other')
   await el('#quotaLabel').getByText('周额度').waitFor()
   assert.equal(await el('#ratio').innerText(),'已用 123.0%')
+  assert.ok(await el('#meterPace').isHidden())
+  assert.ok(await el('#paceRow').isHidden())
   await page.setViewportSize({width:720,height:800})
   await refreshWith({staleRate:true,staleQuota:true})
   assert.equal(await el('#rateState').innerText(),'旧数据')

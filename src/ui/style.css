@@ -191,10 +191,21 @@ small[role=status]{color:var(--accent);user-select:text}
 .balance{margin-top:12px;align-items:baseline}
 #balanceLabel,#ratio{color:var(--gauge);font-weight:600}
 #left{font:600 clamp(22px,4.7vw,32px)/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.035em;overflow-wrap:anywhere}
-#meter{background:var(--line);height:8px;margin:12px 0;border-radius:10px;overflow:hidden}
+#meter,.mini-meter{position:relative}
+.meter-track{display:block;width:100%;height:100%;border-radius:inherit;overflow:hidden;background:var(--line)}
+#meter{height:8px;margin:12px 0;border-radius:10px}
 #meter i{display:block;height:100%;width:var(--percent);background:linear-gradient(90deg,light-dark(#ffffff30,#ffffff12),transparent) var(--gauge);border-radius:inherit}
+.meter-pace{position:absolute;top:-3px;bottom:-3px;left:clamp(1px,var(--elapsed,0%),calc(100% - 1px));width:2px;transform:translateX(-50%);border-radius:2px;background:light-dark(color-mix(in srgb,var(--ink) 74%,var(--base)),color-mix(in srgb,var(--ink) 88%,var(--base)));box-shadow:0 0 0 1.5px var(--base);pointer-events:none}
 .note,footer{color:var(--muted);font-size:clamp(12px,1.75vw,14px)}
 #reset:empty{display:none}
+.pace-row{margin-top:5px;font-size:clamp(11.5px,1.55vw,13px);gap:4px 10px}
+.forecast{font-weight:550}
+.forecast:empty{display:none}
+.forecast[data-tone=safe]{color:var(--safe)}
+.forecast[data-tone=orange]{color:var(--orange)}
+.forecast[data-tone=red]{color:var(--red)}
+.pace-legend{display:inline-flex;align-items:center;gap:5px;margin-left:auto;color:var(--muted)}
+.pace-legend::before{content:"";flex:none;width:2px;height:11px;border-radius:2px;background:light-dark(color-mix(in srgb,var(--ink) 74%,var(--base)),color-mix(in srgb,var(--ink) 88%,var(--base)))}
 #otherPeriods{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 summary{display:flex;align-items:center;gap:6px;list-style:none;width:100%;cursor:pointer;color:var(--accent);font-size:.9em;line-height:24px}
 summary::-webkit-details-marker{display:none}
@@ -211,8 +222,11 @@ summary .chev{width:14px;height:14px;flex:none;transition:transform .15s}
 .period-item{display:grid;gap:5px}
 .period-item .line{gap:4px 8px}
 .period-pct{font-weight:600;color:var(--item-gauge,var(--accent))}
-.mini-meter{height:4px;border-radius:4px;background:var(--line);overflow:hidden}
+.period-meta{display:inline-flex;align-items:center;flex-wrap:wrap;gap:0 5px}
+.meta-sep{opacity:.55}
+.mini-meter{height:4px;margin-block:2px;border-radius:4px}
 .mini-meter i{display:block;height:100%;width:var(--item-percent,0%);background:var(--item-gauge,var(--accent));border-radius:inherit}
+.mini-meter .meter-pace{top:-2px;bottom:-2px;width:1.5px;box-shadow:0 0 0 1px var(--base)}
 footer{padding:16px 3px 0;font-size:12px;text-align:center}
 footer:empty::before{content:"\00a0"}
 form,.sheet,#accountSummary,#logoutPrompt{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
@@ -285,8 +299,13 @@ dialog form h2{display:none}
   footer{padding:0 6px;font-size:13px}
 }
 @media(min-width:720px) and (max-height:640px){
-  body:has(#error:not([hidden])){padding-block:16px}
-  #error:not([hidden])+#stats{row-gap:12px}
+  body:has(#error:not([hidden])){padding-block:14px}
+  #error:not([hidden]){margin-bottom:10px}
+  #error:not([hidden])+#stats{row-gap:10px}
+  #error:not([hidden])+#stats .quota{padding-block:14px}
+  #error:not([hidden])+#stats .balance{margin-top:10px}
+  #error:not([hidden])+#stats #meter{margin:10px 0}
+  #error:not([hidden])+#stats #otherPeriods{margin-top:8px;padding-top:8px}
   #error:not([hidden])+#stats .metrics{padding-block:14px}
 }
 @media(max-width:440px){
@@ -338,6 +357,8 @@ dialog form h2{display:none}
 @media(forced-colors:active){
   .scene{display:none}
   #meter i,.mini-meter i{background:Highlight;forced-color-adjust:none}
+  .meter-pace,.pace-legend::before{background:CanvasText;forced-color-adjust:none}
+  .meter-pace{box-shadow:0 0 0 1.5px Canvas}
   .swatch{forced-color-adjust:none}
   #palettes label:has(:checked),#accountMenu .menu-account[aria-checked=true],.saved-pick[aria-current=true]{border:2px solid Highlight}
 }

@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import { expect, test } from 'vitest'
-import { limiting, Monitor, MonitorError } from '../src/core'
+import { limiting, Monitor, MonitorError, quotaPace } from '../src/core'
 import { mapGroups, mapUsage, normalizeRoot, proxy } from '../src/providers/proxy'
 
 const raw = { totalRequests: 7, totalTokens: 33, totalCostUsd: '0.01234' }
@@ -148,4 +148,70 @@ test('single-flight, independent refresh, stale timestamps, midnight and manual 
   expect([calls,groups]).toEqual([4,3])
   const nextDay = await monitor.read(false,t+360000)
   expect(nextDay.usage.data).toBeNull()
+})
+
+test('quotaPace computes elapsed cycle progress, linear exhaustion forecast and edge cases', () => {
+  const weekReset = '2026-12-21T00:00:00+08:00'
+  const weekStart = Date.parse('2026-12-14T00:00:00+08:00')
+  const dayMs = 86400000
+  const wed = weekStart + 3 * dayMs
+
+  // Weekly healthy pace -> sufficient
+  const weeklySafe = quotaPace({ period: 'weekly', used: 40, limit: 200, resetsAt: weekReset }, wed)
+  expect(weeklySafe?.elapsedRatio).toBeCloseTo(3 / 7, 6)
+  expect(weeklySafe?.forecast).toEqual({ kind: 'sufficient' })
+
+  // Weekly zero usage after cold start -> sufficient
+  const weeklyZero = quotaPace({ period: 'weekly', used: 0, limit: 200, resetsAt: weekReset }, wed)
+  expect(weeklyZero?.forecast).toEqual({ kind: 'sufficient' })
+
+  // Weekly over pace -> exact exhaustion date (3d / 0.6 = 5d from start)
+  const weeklyFast = quotaPace({ period: 'weekly', used: 120, limit: 200, resetsAt: weekReset }, wed)
+  expect(weeklyFast?.forecast).toEqual({ kind: 'exhaust', at: weekStart + 5 * dayMs })
+
+  // Weekly cold start (< 6h) -> shows elapsed line, suppresses forecast
+  const weeklyCold = quotaPace({ period: 'weekly', used: 20, limit: 200, resetsAt: weekReset }, weekStart + 5 * 3600000)
+  expect(weeklyCold?.elapsedRatio).toBeCloseTo(5 / 168, 6)
+  expect(weeklyCold?.forecast).toBeNull()
+
+  // Daily over pace, healthy pace and cold start (< 1h)
+  const dayReset = '2026-12-15T00:00:00+08:00'
+  const dayStart = Date.parse('2026-12-14T00:00:00+08:00')
+  const dailyFast = quotaPace({ period: 'daily', used: 25, limit: 50, resetsAt: dayReset }, dayStart + 6 * 3600000)
+  expect(dailyFast?.elapsedRatio).toBeCloseTo(0.25, 6)
+  expect(dailyFast?.forecast).toEqual({ kind: 'exhaust', at: dayStart + 12 * 3600000 })
+  expect(quotaPace({ period: 'daily', used: 10, limit: 50, resetsAt: dayReset }, dayStart + 6 * 3600000)?.forecast)
+    .toEqual({ kind: 'sufficient' })
+  expect(quotaPace({ period: 'daily', used: 10, limit: 50, resetsAt: dayReset }, dayStart + 30 * 60000)?.forecast)
+    .toBeNull()
+
+  // Exhausted / over-limit keeps elapsed marker but omits forecast
+  const exhausted = quotaPace({ period: 'weekly', used: 200, limit: 200, resetsAt: weekReset }, wed)
+  expect(exhausted?.elapsedRatio).toBeCloseTo(3 / 7, 6)
+  expect(exhausted?.forecast).toBeNull()
+
+  // Exhaustion within 60s of reset is treated as sufficient
+  const nearReset = quotaPace({ period: 'daily', used: 12.001, limit: 24, resetsAt: dayReset }, dayStart + 12 * 3600000)
+  expect(nearReset?.forecast).toEqual({ kind: 'sufficient' })
+
+  // Stale sample whose projected exhaustion is already in the past does not return a past time
+  const stalePast = quotaPace(
+    { period: 'daily', used: 49.9, limit: 50, resetsAt: dayReset },
+    dayStart + 10 * 3600000,
+    dayStart + 11 * 3600000
+  )
+  expect(stalePast?.forecast).toBeNull()
+
+  // Monthly uses exact Beijing calendar month duration (Feb 2026 = 28d)
+  const febReset = '2026-03-01T00:00:00+08:00'
+  const febMid = Date.parse('2026-02-15T00:00:00+08:00')
+  const monthly = quotaPace({ period: 'monthly', used: 10, limit: 100, resetsAt: febReset }, febMid)
+  expect(monthly?.elapsedRatio).toBeCloseTo(14 / 28, 6)
+  expect(monthly?.forecast).toEqual({ kind: 'sufficient' })
+
+  // Unsupported / invalid / past-reset windows return null
+  expect(quotaPace({ period: 'weekly', used: 10, limit: 100, resetsAt: null }, wed)).toBeNull()
+  expect(quotaPace({ period: 'total', used: 10, limit: 100, resetsAt: weekReset }, wed)).toBeNull()
+  expect(quotaPace({ period: 'weekly', used: 10, limit: 100, resetsAt: weekReset }, Date.parse(weekReset))).toBeNull()
+  expect(quotaPace({ period: 'weekly', used: 10, limit: 100, resetsAt: weekReset }, weekStart - 1000)).toBeNull()
 })

@@ -52,7 +52,68 @@ export function limiting(group?: Quota) {
   return group?.windows.reduce<QuotaWindow | undefined>((best, w) =>
     !best || remaining(w) < remaining(best) ? w : best, undefined)
 }
-export const shanghaiDay = (ms: number) => new Date(ms + 28800000).toISOString().slice(0, 10)
+const SHANGHAI_OFFSET = 28800000
+const DAY_MS = 86400000
+const MIN_FORECAST_ELAPSED: Partial<Record<QuotaWindow['period'], number>> = {
+  daily: 3600000,
+  weekly: 6 * 3600000,
+  monthly: DAY_MS
+}
+
+export type QuotaForecast =
+  | { kind: 'sufficient' }
+  | { kind: 'exhaust', at: number }
+
+export interface QuotaPace {
+  startsAt: number
+  resetsAt: number
+  elapsedRatio: number
+  forecast: QuotaForecast | null
+}
+
+function previousShanghaiMonth(ms: number) {
+  const d = new Date(ms + SHANGHAI_OFFSET)
+  const year = d.getUTCFullYear()
+  const month = d.getUTCMonth()
+  const day = d.getUTCDate()
+  const targetYear = month === 0 ? year - 1 : year
+  const targetMonth = month === 0 ? 11 : month - 1
+  const maxDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate()
+  return Date.UTC(
+    targetYear, targetMonth, Math.min(day, maxDay),
+    d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds()
+  ) - SHANGHAI_OFFSET
+}
+
+export function quotaPace(window: QuotaWindow, refTime: number, now = refTime): QuotaPace | null {
+  if (!window.resetsAt || window.period === 'total' || window.limit <= 0) return null
+  const resetsAt = Date.parse(window.resetsAt)
+  if (!Number.isFinite(resetsAt) || now >= resetsAt) return null
+  const startsAt = window.period === 'daily' ? resetsAt - DAY_MS
+    : window.period === 'weekly' ? resetsAt - 7 * DAY_MS
+    : previousShanghaiMonth(resetsAt)
+  const duration = resetsAt - startsAt
+  const sampleAt = Math.min(refTime, now)
+  const elapsedMs = sampleAt - startsAt
+  if (duration <= 0 || elapsedMs < 0 || elapsedMs >= duration) return null
+  const elapsedRatio = elapsedMs / duration
+  const minElapsed = MIN_FORECAST_ELAPSED[window.period] ?? 0
+  let forecast: QuotaForecast | null = null
+  if (window.used < window.limit && elapsedMs >= minElapsed) {
+    const usedRatio = window.used / window.limit
+    if (usedRatio <= elapsedRatio) {
+      forecast = { kind: 'sufficient' }
+    } else {
+      const exhaustAt = startsAt + elapsedMs / usedRatio
+      forecast = exhaustAt >= resetsAt - 60000 ? { kind: 'sufficient' }
+        : exhaustAt > now ? { kind: 'exhaust', at: exhaustAt }
+        : null
+    }
+  }
+  return { startsAt, resetsAt, elapsedRatio, forecast }
+}
+
+export const shanghaiDay = (ms: number) => new Date(ms + SHANGHAI_OFFSET).toISOString().slice(0, 10)
 export const midnight = (ms: number) => Date.parse(shanghaiDay(ms) + 'T00:00:00+08:00')
 
 function empty<T>(): Reading<T> { return { data: null, at: null, error: null } }

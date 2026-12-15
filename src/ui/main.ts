@@ -1,6 +1,6 @@
 import { App } from '@modelcontextprotocol/ext-apps'
 import { version } from '../../package.json'
-import { limiting, midnight, type Problem, type QuotaWindow, type Snapshot } from '../core'
+import { limiting, midnight, quotaPace, shanghaiDay, type Problem, type QuotaPace, type QuotaWindow, type Snapshot } from '../core'
 import type { AccountSummary, PanelState } from '../panel'
 
 const app = new App({ name: 'usage-monitor', version })
@@ -42,6 +42,37 @@ const time = (v: number | null) => v === null ? '--' :
 function age(at: number) {
   const minutes = Math.floor((Date.now() - at) / 60000)
   return minutes < 1 ? '刚刚' : minutes < 60 ? minutes + ' 分钟前' : Math.floor(minutes / 60) + ' 小时前'
+}
+function shanghaiParts(ms: number) {
+  const d = new Date(ms + 28800000)
+  return {
+    month: d.getUTCMonth() + 1,
+    day: d.getUTCDate(),
+    hour: String(d.getUTCHours()).padStart(2, '0'),
+    minute: String(d.getUTCMinutes()).padStart(2, '0')
+  }
+}
+function formatForecast(w: QuotaWindow, pace: QuotaPace, ratio: number, now: number) {
+  const forecast = pace.forecast
+  if (!forecast) return null
+  const paceSummary = `周期已过 ${percent(pace.elapsedRatio)}，已用 ${percent(ratio)}`
+  if (forecast.kind === 'sufficient') {
+    return {
+      text: '本周期够用',
+      tone: 'safe' as const,
+      title: `按本周期平均消耗速率估算，重置前不会用完（${paceSummary}）`
+    }
+  }
+  const p = shanghaiParts(forecast.at)
+  const sameDay = shanghaiDay(forecast.at) === shanghaiDay(now)
+  const text = w.period === 'daily'
+    ? (sameDay ? `预计 ${p.hour}:${p.minute} 用完` : `预计 ${p.month}/${p.day} ${p.hour}:${p.minute} 用完`)
+    : (sameDay ? `预计今日 ${p.hour}:${p.minute} 用完` : `预计 ${p.month}/${p.day} 用完`)
+  return {
+    text,
+    tone: (ratio >= .95 ? 'red' : 'orange') as 'red' | 'orange',
+    title: `按本周期平均消耗速率估算，预计 ${p.month}/${p.day} ${p.hour}:${p.minute} 用完（北京时间 · ${paceSummary}）`
+  }
 }
 function resetTime(node: HTMLElement, w?: QuotaWindow) {
   node.textContent = node.title = ''
@@ -160,13 +191,32 @@ function drawAmounts({ usage, quotas, pending = [] }: Snapshot, selected?: strin
   byId('balanceLabel').textContent = w ? balanceLabel(w) : ''
   byId('left').textContent = w ? balance(w) : ''
   byId('ratio').textContent = w ? '已用 ' + percent(ratio) : ''
+  const now = Date.now()
+  const quotaRef = quotas.at != null && quotas.at <= now ? quotas.at : now
+  const pace = w ? quotaPace(w, quotaRef, now) : null
+  const forecastInfo = w && pace ? formatForecast(w, pace, ratio, now) : null
   const meter = byId('meter')
   meter.style.setProperty('--percent', Math.min(100, ratio * 100) + '%')
   meter.setAttribute('aria-valuenow', String(Math.min(100, ratio * 100)))
-  meter.setAttribute('aria-valuetext', byId('ratio').textContent!)
+  const elapsedText = pace ? '周期已过 ' + percent(pace.elapsedRatio) : ''
+  meter.setAttribute('aria-valuetext', w ? byId('ratio').textContent! + (elapsedText ? '，' + elapsedText : '') : '')
+  meter.title = w ? byId('ratio').textContent! + (elapsedText ? ' · ' + elapsedText : '') : ''
+  const meterPace = byId('meterPace')
+  meterPace.hidden = !pace
+  if (pace) meterPace.style.setProperty('--elapsed', (pace.elapsedRatio * 100).toFixed(3) + '%')
   byId('spent').textContent = w ? '已用 ' + money(w.used) + ' / ' + money(w.limit) : ''
   byId('spent').title = w && !hidden ? unit + w.used + ' / ' + unit + w.limit : ''
   resetTime(byId('reset'), w)
+  const paceRow = byId('paceRow')
+  paceRow.hidden = !pace
+  const forecastNode = byId('forecast')
+  forecastNode.textContent = forecastInfo?.text ?? ''
+  forecastNode.title = forecastInfo?.title ?? ''
+  if (forecastInfo) forecastNode.dataset.tone = forecastInfo.tone
+  else delete forecastNode.dataset.tone
+  const paceLegend = byId('paceLegend')
+  paceLegend.textContent = elapsedText
+  paceLegend.title = pace ? '竖线表示本周期已过时间比例（' + elapsedText + '）' : ''
   const others = w && group ? group.windows.filter(item => item !== w) : []
   const details = byId('otherPeriods') as HTMLDetailsElement
   details.hidden = !others.length
@@ -186,6 +236,8 @@ function drawAmounts({ usage, quotas, pending = [] }: Snapshot, selected?: strin
   byId('periodList').replaceChildren(...others.map(item => {
     const r = item.used / item.limit
     const tone = quotaTone(r)
+    const itemPace = quotaPace(item, quotaRef, now)
+    const itemForecast = itemPace ? formatForecast(item, itemPace, r, now) : null
     const wrap = document.createElement('div')
     wrap.className = 'period-item'
     wrap.style.setProperty('--item-gauge', 'var(--' + tone + ')')
@@ -202,13 +254,43 @@ function drawAmounts({ usage, quotas, pending = [] }: Snapshot, selected?: strin
     }
     pct.textContent = '已用 ' + percent(r)
     info.append(pct)
+    const meta = document.createElement('span')
+    meta.className = 'period-meta'
+    if (itemForecast) {
+      const fc = document.createElement('span')
+      fc.className = 'forecast'
+      fc.dataset.tone = itemForecast.tone
+      fc.textContent = itemForecast.text
+      fc.title = itemForecast.title
+      meta.append(fc)
+    }
     const reset = document.createElement('span')
     resetTime(reset, item)
-    row.append(info, reset)
+    if (reset.textContent) {
+      if (itemForecast) {
+        const sep = document.createElement('span')
+        sep.className = 'meta-sep'
+        sep.setAttribute('aria-hidden', 'true')
+        sep.textContent = '·'
+        meta.append(sep)
+      }
+      meta.append(reset)
+    }
+    row.append(info, meta)
     const bar = document.createElement('div')
     bar.className = 'mini-meter'
     bar.setAttribute('aria-hidden', 'true')
-    bar.append(document.createElement('i'))
+    const track = document.createElement('span')
+    track.className = 'meter-track'
+    track.append(document.createElement('i'))
+    bar.append(track)
+    if (itemPace) {
+      const mark = document.createElement('span')
+      mark.className = 'meter-pace'
+      mark.style.setProperty('--elapsed', (itemPace.elapsedRatio * 100).toFixed(3) + '%')
+      bar.append(mark)
+      bar.title = `已用 ${percent(r)} · 周期已过 ${percent(itemPace.elapsedRatio)}`
+    }
     wrap.append(row, bar)
     return wrap
   }))

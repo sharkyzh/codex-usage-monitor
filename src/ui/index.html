@@ -153,8 +153,9 @@
             <span><span id="balanceLabel"></span> <strong id="left"></strong></span>
             <span id="ratio"></span>
           </div>
-          <div id="meter" role="meter" aria-label="额度使用率" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+          <div id="meter" role="meter" aria-label="额度使用率" aria-valuemin="0" aria-valuemax="100"><span class="meter-track"><i></i></span><span id="meterPace" class="meter-pace" hidden></span></div>
           <div class="line note"><span id="spent"></span><span id="reset"></span></div>
+          <div id="paceRow" class="line note pace-row" hidden><span id="forecast" class="forecast"></span><span id="paceLegend" class="pace-legend"></span></div>
           <details id="otherPeriods" hidden>
             <summary>
               <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>
