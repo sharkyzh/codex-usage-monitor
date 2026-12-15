@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>今日用量 · 主题切换方案</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#edf1f6;color:#192c45;font:14px/1.55 "Segoe UI Variable Text","Microsoft YaHei UI",sans-serif}
+main{max-width:1304px;margin:auto;padding:clamp(20px,4vw,54px) clamp(12px,3vw,34px) 24px}
+header,.tools,.group,h2,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between;padding-bottom:24px;border-bottom:1px solid #cdd6e2;gap:20px}
+h1,h2,p{margin:0}
+h1{font-size:26px;font-weight:650;letter-spacing:-.03em}
+p{color:#50627a;font-size:13px;margin-top:5px}
+.tools{gap:16px 24px}
+.group{font-size:13px;color:#50627a}
+.options{display:flex;gap:2px;border-radius:10px;background:#dfe6ef;padding:3px}
+button{font:inherit;color:inherit;border:none;cursor:pointer;background:transparent;padding:5px 12px;border-radius:7px}
+button:hover{color:#1756be}
+button[aria-pressed=true]{background:white;color:#172d4c;font-weight:600;box-shadow:0 1px 4px #18375819}
+button:focus-visible{outline:2px solid #2564cc;outline-offset:2px}
+#board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 20px;padding-top:28px}
+article{min-width:0;width:100%;max-width:var(--width,450px);justify-self:center}
+h2{font-size:17px;gap:9px;font-weight:600}
+h2 b{color:#235cba;font-size:18px}
+output{margin-left:auto;font-size:12px;color:#52647c;font-weight:400}
+iframe{display:block;margin-top:16px;width:100%;height:450px;border:0;outline:1px solid #21345214;border-radius:17px;box-shadow:0 4px 16px #293f590c}
+footer{justify-content:space-between;margin-top:24px;color:#52647c;font-size:12px}
+footer button{display:flex;align-items:center;gap:6px;padding:5px}
+footer svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:940px){#board{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}}
+@media(max-width:600px){.tools{gap:10px}.group{justify-content:space-between;width:100%}button{padding:5px 10px}header{padding-bottom:16px}#board{padding-top:18px}}
+</style>
+<main>
+  <header>
+    <div>
+      <h1>今日用量 · 主题切换</h1>
+      <p>试试每个面板中彩色色块左侧的控件，再切换 Codex 外观。</p>
+    </div>
+    <div class="tools">
+      <div class="group">模拟 Codex
+        <div class="options" role="group" aria-label="模拟 Codex 主题" id="host">
+          <button value="light" aria-pressed="true">浅色</button><button value="dark" aria-pressed="false">深色</button>
+        </div>
+      </div>
+      <div class="group">面板宽度
+        <div class="options" role="group" aria-label="面板宽度" id="size">
+          <button value="auto" aria-pressed="true">自适应</button><button value="320" aria-pressed="false">320 px</button><button value="260" aria-pressed="false">260 px</button>
+        </div>
+      </div>
+    </div>
+  </header>
+  <div id="board">
+    <article>
+      <h2><b>A</b> 单按钮切换 <output></output></h2>
+      <p>点击图标，依次切换浅色、深色和跟随软件。</p>
+      <iframe title="A 单按钮切换"></iframe>
+    </article>
+    <article>
+      <h2><b>B</b> 独立下拉框 <output></output></h2>
+      <p>展开查看三种模式，直接选中想要的一项。</p>
+      <iframe title="B 独立下拉框"></iframe>
+    </article>
+    <article>
+      <h2><b>C</b> 三段式按钮 <output></output></h2>
+      <p>跟随软件、浅色、深色，一键直达。</p>
+      <iframe title="C 三段式按钮"></iframe>
+    </article>
+  </div>
+  <footer>
+    <span>仅演示主题与配色切换。用量为示例数据，刷新页面后恢复初始设置。</span>
+    <button onclick="location.reload()"><svg viewBox="0 0 24 24"><path d="M3 5v6h6M3 11a9 9 0 1 1 2 7"/></svg>重置预览</button>
+  </footer>
+</main>
+
+<!-- 面板静态快照。仅保留预览所需的样式、插图和数据区域。 -->
+<template id="panel">
+  <style>
+*{box-sizing:border-box}
+:root{
+  color-scheme:light dark;
+  --base:light-dark(white,color-mix(in srgb,var(--canvas) 95%,white));
+  --line:color-mix(in srgb,var(--ink) 11%,var(--base));
+  --safe:light-dark(#167450,#78daba);
+  --orange:light-dark(#8f5d00,#f5bc4c);
+  --red:light-dark(#b8253a,#ff7b89);
+  --red-fill:light-dark(#b8253a,#bd2a3e);
+  --gauge:var(--accent);
+  --wash:color-mix(in srgb,var(--accent) 8%,var(--base));
+  --pad:clamp(16px,4vw,36px);
+  --radius:clamp(14px,2.5vw,22px);
+  font:14px/1.5 "Segoe UI Variable Text","Microsoft YaHei UI",sans-serif;
+  font-variant-numeric:tabular-nums;
+  color:var(--ink);
+}
+[data-palette=sea]{
+  --accent:light-dark(#2564cc,#7eb7ff);
+  --fill:#2564cc;
+  --canvas:light-dark(#f8fafd,#111b29);
+  --ink:light-dark(#152842,#edf4ff);
+  --muted:light-dark(#52647c,#a5bad3);
+  --sky:#74b5ee;
+  --peak:#154484;
+  --sun:#ff9957;
+  --mist:light-dark(#e4f2ff,#152f53);
+  --zenith:light-dark(#8dcdff,#14365b);
+  --haze:light-dark(#dbefff,#507faa);
+  --horizon:light-dark(#fff6d5,#ffbd87);
+}
+[data-palette=forest]{
+  --accent:light-dark(#237458,#73d5ad);
+  --fill:#237458;
+  --canvas:light-dark(#f7f9f6,#131f1d);
+  --ink:light-dark(#1c312c,#e7f6ed);
+  --muted:light-dark(#53695e,#a4beb2);
+  --sky:#93b69c;
+  --peak:#184f42;
+  --sun:#ffbd60;
+  --mist:light-dark(#f2f4df,#193530);
+  --zenith:light-dark(#c3dccc,#123833);
+  --haze:light-dark(#f9edc6,#427068);
+  --horizon:light-dark(#fff5d8,#ebc290);
+}
+[data-palette=dusk]{
+  --accent:light-dark(#7253bc,#b9a1ff);
+  --fill:#7253bc;
+  --canvas:light-dark(#faf9fc,#1b1928);
+  --ink:light-dark(#29243b,#f3eeff);
+  --muted:light-dark(#665e79,#bcb4d3);
+  --sky:#af9ced;
+  --peak:#46387d;
+  --sun:#ffad87;
+  --mist:#262553;
+  --zenith:light-dark(#282760,#181734);
+  --haze:light-dark(#8060b2,#503b82);
+  --horizon:light-dark(#ffb08c,#f08c82);
+  --starlight:#fff1c6;
+  --spend-ink:#f8f8ff;
+}
+
+[hidden]{display:none!important}
+body,h1,h2,dl,dd,p{margin:0}
+body{background:var(--canvas)}
+main{max-width:1040px;margin:auto;padding:clamp(14px,3vw,22px)}
+header,.line{display:flex;align-items:center;gap:8px}
+h1{font-size:clamp(16px,3vw,23px);font-weight:650;white-space:nowrap}
+h2{font-size:1.15em;font-weight:600}
+svg{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;width:18px;height:18px}
+.logo{width:1.9em;height:1.9em;stroke:none;fill:var(--accent)}
+.logo path{stroke:var(--base);stroke-width:3;stroke-linecap:round}
+button,select,input{font:inherit;color:inherit;background:var(--base);border:1px solid var(--line);border-radius:10px;padding:9px 12px;max-width:100%;min-width:0}
+select option{background:var(--base);color:var(--ink)}
+button,select{cursor:pointer}
+button:hover,select:enabled:hover,#palettes label:hover{background:var(--wash)}
+button:disabled{opacity:.55;cursor:wait}
+:focus-visible,#palettes label:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+header{position:relative;margin-bottom:clamp(14px,3vw,24px)}
+header>button,#palette,#settings{display:flex;align-items:center;justify-content:center;height:36px;min-width:36px;padding:0;color:var(--muted);background:transparent;border-color:transparent}
+header>button:hover,header>button:active,#palette:hover,#palette:active,#settings:hover,#settings:active,#palette[aria-expanded=true],#settings[aria-expanded=true],main:has(dialog[open]) #settings{color:var(--accent);background:var(--wash)}
+#headerAccount{display:none;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:550;color:var(--ink)}
+.account-chev{display:none;width:14px;height:14px}
+#settings[aria-expanded=true] .account-chev{transform:rotate(180deg)}
+#badge{display:flex;align-items:center;gap:6px;margin-right:auto;font-size:12px;color:var(--muted);white-space:nowrap}
+#badge::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--safe)}
+.palette-wrap,.account-wrap{position:relative;flex:none}
+#palette{gap:3px;padding:0 7px}
+#palette svg{width:14px;height:14px}
+#palette[aria-expanded=true] svg{transform:rotate(180deg)}
+.swatch{display:block;width:25px;height:16px;border-radius:6px;background:linear-gradient(115deg,var(--sky) 38%,var(--peak) 39% 68%,var(--sun) 69%);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 16%,transparent)}
+#palettes,#accountMenu{position:absolute;z-index:2;top:calc(100% + 6px);right:0;display:grid;gap:3px;max-height:70vh;overflow:auto;padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--base);box-shadow:0 8px 32px light-dark(#08182424,#00000080)}
+#palettes{width:158px}
+#palettes label{display:flex;align-items:center;gap:10px;position:relative;padding:9px 12px;border-radius:8px;cursor:pointer;font-size:14px}
+#palettes input{position:absolute;opacity:0;width:1px;height:1px;padding:0;margin:0}
+#palettes label:has(:checked){background:var(--wash);color:var(--accent);font-weight:650}
+#palettes label:has(:checked)::after{content:"";margin-left:auto;width:5px;height:10px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+
+.overview,.quota,main>form,dialog{background:var(--base);border:1px solid var(--line);border-radius:var(--radius)}
+.overview{overflow:hidden}
+.landscape{position:relative;isolation:isolate;container-type:inline-size;overflow:hidden;background:linear-gradient(90deg,var(--mist) 15%,var(--zenith) 68%)}
+.postcard{
+  position:absolute;z-index:-1;bottom:0;right:0;width:100%;height:100%;max-height:60cqw;
+  stroke:none;stroke-width:1;stroke-linejoin:miter;
+  mask-image:linear-gradient(90deg,transparent 14%,#0002 29%,#000 65%),linear-gradient(transparent,#000 14%);
+  mask-composite:intersect;
+}
+.postcard :is(.sea,.forest,.dusk),[data-palette=dusk] .morning{display:none}
+[data-palette=sea] .sea,[data-palette=forest] .forest,[data-palette=dusk] .dusk{display:inline}
+.spend{position:relative;z-index:1;display:flex;flex-direction:column;justify-content:center;min-height:clamp(96px,33vw,220px);padding:14px var(--pad) 16px var(--pad);max-width:100%;color:var(--spend-ink,var(--ink))}
+.spend dt{display:flex;align-items:center;gap:4px;white-space:nowrap;font-size:clamp(13px,2vw,16px);font-weight:600}
+.spend dt span{font-size:.92em;font-weight:400;opacity:.83}
+#privacy,#copyAccount{display:grid;place-items:center;flex:none;width:28px;height:28px;padding:0;background:transparent;border:0;border-radius:8px;color:inherit}
+#privacy{border-radius:50%;opacity:.82}
+#privacy:hover,#privacy:focus-visible{opacity:1;background:color-mix(in srgb,currentColor 12%,transparent);outline-color:currentColor}
+#copyAccount:hover{background:var(--wash);color:var(--accent)}
+#privacy[aria-pressed=false] .slash{display:none}
+dd{font-family:"Segoe UI Variable Display","Segoe UI",sans-serif;font-weight:600;letter-spacing:-.035em;line-height:1.2;overflow-wrap:anywhere}
+#cost{display:block;width:fit-content;font-size:clamp(27px,9.8vw,52px);letter-spacing:-.05em;margin-top:4px}
+.spend .usageState:not(:empty){display:inline-block;width:fit-content;padding:1px 7px;border-radius:6px;background:color-mix(in srgb,var(--base) 76%,transparent);backdrop-filter:blur(4px)}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:clamp(18px,3.4vw,32px) 0}
+.metrics>div{position:relative;padding-inline:var(--pad)}
+.metrics>div+div{border-left:1px solid var(--line)}
+.metrics dt{display:flex;align-items:center;gap:7px;font-size:clamp(12px,2vw,14px);color:var(--muted);white-space:nowrap}
+.metrics svg{width:1.2em;height:1.2em;color:var(--accent)}
+.metrics dd{font-size:clamp(18px,4.7vw,32px);margin-top:7px}
+#tokens{display:inline-flex;align-items:center;gap:6px;font:inherit;letter-spacing:inherit;color:inherit;line-height:inherit;background:none;border:0;padding:0;border-radius:4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+#tokens .copy-hint,#tokens .copy-done{width:14px;height:14px;color:var(--muted);opacity:.72;flex:none}
+#tokens .copy-done{display:none;color:var(--accent);opacity:1}
+#tokens:enabled:hover{color:var(--accent)}
+#tokens:enabled:hover .copy-hint,#tokens:focus-visible .copy-hint{color:var(--accent);opacity:1}
+#tokens[data-copied=true] .copy-hint{display:none}
+#tokens[data-copied=true] .copy-done{display:block}
+#tokens:disabled{opacity:1;cursor:default}
+#tokens:disabled .copy-hint,#tokens.loading .copy-hint{display:none}
+#tokenCopy[data-mode=toast]{position:absolute;left:var(--pad);top:100%;margin-top:2px;white-space:nowrap;pointer-events:none}
+.quota{margin-top:clamp(12px,2vw,20px);padding:var(--pad);padding-block:clamp(16px,3.2vw,28px)}
+.line{justify-content:space-between;flex-wrap:wrap;gap:6px}
+.quota-head{flex-wrap:nowrap;gap:8px}
+#groups{flex:0 1 auto;min-width:0;field-sizing:content;border:0;background-color:transparent;padding:5px 8px;margin-left:-8px;font-weight:600;text-overflow:ellipsis}
+#groups:enabled:hover{background-color:var(--wash)}
+#groups:disabled{opacity:1;color:inherit;cursor:default}
+#groups:has(option:only-child){appearance:none}
+#quotaLabel{flex:none;max-width:100%;font-size:.92em;font-weight:550;color:var(--muted)}
+#groups:not([hidden])+#quotaLabel{color:var(--gauge);background:color-mix(in srgb,var(--gauge) 9%,transparent);border-radius:8px;padding:3px 8px}
+.balance{margin-top:12px;align-items:baseline}
+#balanceLabel,#ratio{color:var(--gauge);font-weight:600}
+#left{font:600 clamp(22px,4.7vw,32px)/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.035em;overflow-wrap:anywhere}
+#meter,.mini-meter{position:relative}
+.meter-track{display:block;width:100%;height:100%;border-radius:inherit;overflow:hidden;background:var(--line)}
+#meter{height:8px;margin:12px 0;border-radius:3px}
+#meter i{display:block;height:100%;width:var(--percent);background:var(--gauge);border-radius:inherit}
+.meter-pace{position:absolute;top:-3px;bottom:-3px;left:clamp(1px,var(--elapsed,0%),calc(100% - 1px));width:2px;transform:translateX(-50%);border-radius:2px;background:light-dark(color-mix(in srgb,var(--ink) 74%,var(--base)),color-mix(in srgb,var(--ink) 88%,var(--base)));box-shadow:0 0 0 1.5px var(--base);pointer-events:none}
+.note,footer{color:var(--muted);font-size:clamp(12px,1.75vw,14px)}
+@media(max-width:440px){
+  header{gap:4px}
+  h1{margin-right:4px}
+  #palette svg{display:none}
+  .metrics>div{padding-inline:clamp(8px,2.8vw,14px)}
+  #tokenCopy[data-mode=toast]{left:clamp(8px,2.8vw,14px)}
+  #tokens{gap:4px}
+  #tokens .copy-hint,#tokens .copy-done{width:13px;height:13px}
+  .metrics dt{gap:4px}
+}
+@media(max-width:374px){
+  .cachePrefix{display:none}
+}
+@media(max-width:359px){
+  main{padding:10px}
+  .logo{display:none}
+  header{gap:2px}
+  #badge{gap:4px}
+  .metrics dd{font-size:clamp(15px,5.35vw,18px)}
+  .metrics>div{padding-inline:8px}
+  #tokenCopy[data-mode=toast]{left:8px}
+  .spend{padding-inline:13px}
+  .quota{padding:13px;font-size:13px}
+  #left{font-size:21px}
+}
+@media(max-width:300px){
+  h1{font-size:14px}
+  #badge::before{width:5px;height:5px}
+  .metrics svg,#tokens .copy-hint,#tokens .copy-done,#tokens[data-copied=true] .copy-done{display:none}
+  header>button,#palette,#settings{min-width:32px;padding:0}
+  #palette{padding:0}
+  #privacy{width:24px;height:24px}
+  #privacy svg{width:15px;height:15px}
+  .spend{padding-block:10px}
+  .spend dt{font-size:12px}
+}
+  header{gap:4px}
+  .theme{position:relative;flex:none}
+  .theme button{display:flex;align-items:center;justify-content:center;padding:0;border:0;background:transparent;color:var(--muted)}
+  .theme button:is(:hover,[aria-expanded=true]){background:var(--wash);color:var(--accent)}
+  .trigger{width:36px;height:36px}
+  .dropdown .trigger{width:82px;height:32px;gap:5px;border:1px solid var(--line);background:var(--base);font-size:13px;color:var(--ink)}
+  .chev{width:13px;height:13px}
+  [aria-expanded=true] .chev{transform:rotate(180deg)}
+  .menu{position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);width:150px;display:grid;gap:3px;z-index:3;background:var(--base);padding:6px;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 32px light-dark(#08182424,#00000080)}
+  .menu button{font-size:13px;height:36px;padding:0 10px;justify-content:start;gap:9px;color:var(--ink);border-radius:8px}
+  .menu [aria-pressed=true]{font-weight:600;background:var(--wash);color:var(--accent)}
+  .menu [aria-pressed=true]::after{content:"";width:5px;height:10px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);margin-left:auto}
+  .segments{display:flex;gap:1px;padding:2px;border-radius:10px;background:var(--line)}
+  .segments button{width:29px;height:28px;border-radius:8px}
+  .segments button[aria-pressed=true]{color:var(--accent);background:var(--base);box-shadow:0 1px 3px #092c4b16}
+  .segments svg,.dropdown svg:not(.chev){width:16px;height:16px}
+  #palettes{right:-24px}
+  #badge{font-size:0;gap:0}
+  #badge::before{width:7px;height:7px}
+  button:disabled{cursor:default}
+  @media(min-width:400px){#badge{font-size:12px;gap:4px}}
+  @media(max-width:369px){header{gap:2px}.logo{display:none}}
+  @media(max-width:335px){
+    header>button,#settings,#palette{min-width:32px;padding:0}
+    .dropdown .trigger{width:46px;gap:3px}.trigger span{display:none}
+    .segments button{width:25px}
+    h1{margin-right:0}
+  }
+  @media(max-width:286px){
+    header{gap:1px}#badge::before{width:5px;height:5px}
+    .segments{gap:0}.segments button{width:24px}
+    #palettes{right:-45px}
+  }
+  </style>
+  <main>
+    <header>
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10"/><path d="M8 20v-5m5 8V9m6 11v-8m5 5v-5"/></svg>
+      <h1>今日用量</h1>
+      <span id="badge" title="已更新">已更新</span>
+      <div class="theme" role="group" aria-label="明暗模式"></div>
+      <div class="palette-wrap">
+        <button id="palette" type="button" aria-label="配色主题" title="配色主题" aria-expanded="false" aria-controls="palettes">
+          <span class="swatch" aria-hidden="true"></span>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+        </button>
+        <div id="palettes" role="radiogroup" aria-label="配色主题" hidden>
+          <label data-palette="sea"><input type="radio" name="palette" value="sea" checked><span class="swatch"></span>晴海蓝</label>
+          <label data-palette="forest"><input type="radio" name="palette" value="forest"><span class="swatch"></span>松针绿</label>
+          <label data-palette="dusk"><input type="radio" name="palette" value="dusk"><span class="swatch"></span>暮光紫</label>
+        </div>
+      </div>
+      <button id="refresh" disabled title="刷新"><svg viewBox="0 0 24 24"><path d="M20 10a8.2 8.2 0 1 0-1.5 7.5M20 4v6h-6"/></svg></button>
+      <button id="settings" disabled title="账号"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-8 16-8 16 0"/></svg></button>
+    </header>
+    <section id="stats">
+      <div class="overview">
+        <div class="landscape">
+          <svg class="postcard" viewBox="0 -80 350 210" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+            <defs>
+              <linearGradient id="horizon" gradientUnits="userSpaceOnUse" x2="0" y1="0" y2="88">
+                <stop stop-color="var(--zenith)"/><stop offset=".68" stop-color="var(--haze)"/><stop offset="1" stop-color="var(--horizon)"/>
+              </linearGradient>
+              <g id="stars">
+                <path d="M165 16h1v1h-1zm19 29h1v1h-1zm8-37h1v1h-1zm12 41h1v1h-1zm15-35h1v1h-1zm9 43h1v1h-1zm17-49h1v1h-1zm16 45h1v1h-1zm9-40h1v1h-1zm21 9h1v1h-1zm12 23h1v1h-1zm11-39h1v1h-1zm9 28h1v1h-1zm10-23h1v1h-1zm10 31h1v1h-1z"/>
+                <path d="M197 23l.8 3 3 .8-3 .8-.8 3-.8-3-3-.8 3-.8zm113 7 1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/>
+              </g>
+              <path id="pine" d="M0-100-8-71-4-73-12-56-7-59-16-39-9-43-20-23-13-25-23-7-2-12-2 0H2V-12L21-7 12-26 20-23 9-44 16-39 7-60 12-56 4-74 8-71Z"/>
+              <g id="wood">
+                <use href="#pine" transform="scale(.72)"/><use href="#pine" x="19"/>
+                <use href="#pine" transform="translate(36) scale(.62)"/><use href="#pine" transform="translate(53) scale(.86)"/>
+              </g>
+            </defs>
+            <path fill="url(#horizon)" d="M0-80h350v210H0z"/>
+            <g fill="var(--starlight,light-dark(transparent,#fff1c6))">
+              <use href="#stars"/><use href="#stars" transform="translate(-24 -60)"/>
+              <use href="#stars" transform="translate(90 -22) scale(.75)"/>
+              <path transform="translate(235 36)" d="M3-14A14.5 14.5 0 1 0 14 7 13.8 13.8 0 0 1 3-14"/>
+            </g>
+            <g class="morning">
+              <circle cx="236" cy="51" r="24" fill="light-dark(var(--sun),transparent)"/>
+              <path fill="light-dark(#ffffff9e,transparent)" d="M100 54q35-1 44-4t20-1q9-9 23-3t12 5l39 3ZM266 27l30-3q13-8 22-2 14-7 26 0l32 5ZM166 68l56-4 29 4Z"/>
+              <path stroke="light-dark(var(--peak),transparent)" stroke-width="1.25" d="M172 34q6-2 9 3 0-6 8-6m3-9q4-1 6 2 2-4 6-4m-2 24q4-1 7 3 1-5 6-5"/>
+            </g>
+            <g class="sea">
+              <path fill="light-dark(#8abbdf,#305782)" d="M0 86 116 82 158 74 170 76 191 71 222 78 244 81 280 72 318 65 350 54V100H0Z"/>
+              <path fill="light-dark(#63b8e8,#275885)" d="M0 84H350V130H0Z"/>
+              <path stroke="#e3f9ff99" d="M96 88h35m8 3h21m-43 6h39m7-11h34m-26 6h45m-26 3h12m25-7h32m-50 11h23m-84 3h39m-25 6h62m-43 5h18m-62 4h44m7 4h23m-45 4h27m9 2h14"/>
+              <path stroke="#fff6c5c0" d="M225 85h25m-22 6h12m-21 3h27m-18 10h8m-25 7h15m-14 7h14"/>
+              <path fill="#3073ac" d="M350 60 336 63 324 69 313 71 301 81 263 87H350Z"/>
+              <g transform="translate(280 24)">
+                <path d="M0-4V5" stroke="#17355a" stroke-width="1.3"/>
+                <path fill="#163259" d="M-7 10-6 5 0 1 6 5 7 10V18H-7Z"/>
+                <path fill="#ffdb8a" d="M-4 9H4V15H-4Z"/>
+                <path fill="#fff9e4" d="M-6 19H6L10 65H-10Z"/>
+                <path fill="#ef6240" d="M-7 30H7L8 41H-8ZM-9 52H9L10 64H-10Z"/>
+                <path fill="#1c3a6a4f" d="M2 19H6L10 65H3Z"/>
+                <path d="M-10 19H10M-9 18V14H9V18M0 23v4m0 17v5" stroke="#163259" stroke-width="1.7"/>
+                <path fill="#fff5da" d="M10 56 18 48 36 53V65H10Z"/>
+                <path fill="#d95338" d="M8 55 17 47H34L40 55Z"/>
+                <path fill="#19375c" d="M14 58H18V65H14ZM27 58H30V61H27Z"/>
+              </g>
+              <path fill="light-dark(#194783,#112445)" d="M350 78 331 79 324 84 279 84 257 88 248 96 241 99 249 101 234 106 218 111 274 113 231 120 222 125 190 130H350Z"/>
+              <path fill="#376fa4" d="M276 85 259 90 253 97 272 91 252 104 282 98 306 88 291 90 301 85ZM245 109 271 103 258 110Z"/>
+              <path fill="#102f5c" d="M350 91 330 90 311 98 298 99 268 123 247 130H350Z"/>
+              <path fill="#ffbb64" d="M350 79 323 82 266 85 255 89 276 87 286 89 308 85 350 83Z"/>
+              <path fill="#e6faff" d="M183 114 225 112 261 114 220 115ZM215 123l37-6-14 4Z"/>
+            </g>
+            <g class="forest">
+              <path fill="light-dark(#aabda0,#40625c)" d="M0 83 136 68 188 58 206 63 226 72 275 48 296 45 350 19V130H0Z"/>
+              <g fill="light-dark(#749c84,#2e564f)">
+                <path d="M0 100 138 87 180 74 230 82 270 66 350 48V130H0Z"/>
+                <use href="#wood" transform="translate(182 85) scale(.18)"/><use href="#wood" transform="translate(195 86) scale(.14)"/>
+                <use href="#wood" transform="translate(210 84) scale(.2)"/>
+              </g>
+              <path fill="light-dark(#fff7cfaf,#94b7a459)" d="M90 99Q180 68 256 84L310 90 199 89 248 93 100 106Z"/>
+              <g fill="#376e5a">
+                <use href="#wood" transform="translate(221 102) scale(.32)"/><use href="#wood" transform="translate(242 98) scale(.35)"/>
+                <use href="#wood" transform="translate(268 91) scale(.36)"/><use href="#wood" transform="translate(287 87) scale(.4)"/>
+                <path d="M114 130 202 104 310 76 350 67V130Z"/>
+              </g>
+              <path fill="light-dark(#b9c978,#42664d)" d="M66 130Q217 91 272 92T350 77V130Z"/>
+              <path stroke="#fff8dc99" stroke-width="2.5" d="M277 74c-14-7 10-10-11-18q-9-3-8-9"/>
+              <path fill="#a64122" d="M247 85 259 73 289 75 295 96 247 96Z"/>
+              <path fill="#e77a3c" d="M246 84 258 70 271 84V97H246Z"/>
+              <path fill="#243e34" d="M243 86 258 68H287L301 86H269L258 73 247 86ZM274 78V66H279V78ZM256 87H261V97H256Z"/>
+              <path fill="#fff6bf" d="M249 87H253V92H249ZM276 88H282V92H276ZM286 88H292V92H286Z"/>
+              <path fill="#ffefb5" d="M259 96Q221 103 245 106T232 130H203Q267 110 234 108T259 96Z"/>
+              <use href="#wood" fill="#245945" transform="translate(201 108) scale(.42)"/>
+              <use href="#wood" fill="#245945" transform="translate(307 102) scale(.78)"/>
+              <path fill="#17483d" d="M350 88Q272 117 240 130H350ZM92 130 172 111 205 112 226 118 149 130Z"/>
+              <use href="#wood" fill="#123c35" transform="translate(295 133) scale(.61)"/>
+              <use href="#pine" fill="#123c35" transform="translate(344 132) scale(.98)"/>
+              <use href="#wood" fill="#245945" transform="translate(173 134) scale(.27)"/>
+            </g>
+            <g class="dusk">
+              <path fill="#ffcbac91" d="M154 71 231 67 258 70 206 71ZM248 61 337 56 350 61Z"/>
+              <path fill="#8664a7" d="M0 99 141 86 192 71 225 84 239 78 282 90 322 68 350 56V130H0Z"/>
+              <path fill="#58468b" d="M97 130 166 87 222 99 258 83 305 95 350 67V130Z"/>
+              <path fill="#342d68" d="M103 130 196 100 239 107 291 83 350 74V130Z"/>
+              <g transform="translate(289 64)">
+                <path fill="#211c45" d="M-17 9A17 17 0 0 1 17 9V23H-17Z"/>
+                <path fill="#cca2db" d="M-17 8A17 17 0 0 1 0-8Q-10-4-10 8Z"/>
+                <path fill="#191935" d="M-9 2-23-11-19-15-6-2ZM-27-12-20-19-17-16-24-9ZM-21 8H21V11H-21Z"/>
+                <path fill="#ffce8c" d="M-14 14H-9V18H-14ZM-6 14H-1V18H-6ZM2 14H7V18H2Z"/>
+              </g>
+              <path fill="#201b45" d="M137 130Q206 122 250 94T350 89V130Z"/>
+              <use href="#wood" fill="#201b45" transform="translate(311 94) scale(.44)"/>
+              <use href="#wood" fill="#201b45" transform="translate(226 116) scale(.18)"/>
+              <path fill="#13132e" d="M207 130 292 111 350 99V130Z"/>
+              <use href="#wood" fill="#13132e" transform="translate(281 135) scale(.36)"/>
+              <use href="#wood" fill="#13132e" transform="translate(315 132) scale(.58)"/>
+              <path stroke="#f9e3e6" d="m193 40 26-18" opacity=".65"/>
+            </g>
+          </svg>
+          <dl class="spend">
+            <dt>今日消费 <span>· 全部分组</span>
+              <button id="privacy" disabled type="button" aria-label="隐藏金额" aria-pressed="false" title="隐藏金额">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/></svg>
+              </button>
+            </dt>
+            <dd><span id="cost">$17.32</span><small class="usageState"></small></dd>
+          </dl>
+        </div>
+        <dl class="metrics">
+          <div class="metric-tokens"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>Token 用量</dt><dd><button id="tokens" type="button" disabled><span id="tokenValue">12.86M</span><svg class="copy-hint" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><svg class="copy-done" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></button><small id="tokenCopy" role="status"></small></dd></div>
+          <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg>请求次数</dt><dd><span id="requests">1,248</span></dd></div>
+          <div><dt title="Token 缓存率"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"/></svg><span><span class="cachePrefix">Token </span>缓存率</span></dt><dd><span id="cache">87.6%</span><small id="rateState"></small></dd></div>
+        </dl>
+      </div>
+      <div class="quota">
+        <div class="line quota-head"><strong id="groups">默认分组</strong><span id="quotaLabel">每日额度</span></div>
+        <div class="line balance"><span><span id="balanceLabel">剩余</span> <strong id="left">$32.68</strong></span><span id="ratio">已用 34.6%</span></div>
+        <div id="meter" style="--percent:34.64%"><span class="meter-track"><i></i></span><span class="meter-pace" style="--elapsed:52%"></span></div>
+        <div class="line note"><span>$17.32 / $50.00</span><span>明天 00:00 重置</span></div>
+      </div>
+    </section>
+  </main>
+</template>
+<script>
+const modes = {
+  auto: ['跟随软件','<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M12 17v4m-4 0h8"/>'],
+  light: ['浅色','<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>'],
+  dark: ['深色','<path d="M20.5 14.5A9 9 0 0 1 9.5 3.4a9 9 0 1 0 11 11.1Z"/>']
+}
+const keys = Object.keys(modes)
+const icon = key => '<svg viewBox="0 0 24 24" aria-hidden="true">' + modes[key][1] + '</svg>'
+const redraw = []
+let host = 'light'
+function setup(frame, index) {
+  const doc = frame.contentDocument
+  const find = selector => doc.querySelector(selector)
+  const group = find('.theme')
+  const palette = find('#palette')
+  const palettes = find('#palettes')
+  const output = frame.parentElement.querySelector('output')
+  let mode = ['light','auto','dark'][index]
+  const trigger = doc.createElement('button')
+  trigger.className = 'trigger'
+  const menu = doc.createElement('div')
+  menu.className = 'menu'
+  menu.hidden = true
+  function toggle(button, box, open) {
+    button.setAttribute('aria-expanded',String(open))
+    box.hidden = !open
+  }
+  function close() {
+    if (index === 1) toggle(trigger,menu,false)
+    toggle(palette,palettes,false)
+  }
+  function render() {
+    doc.documentElement.style.colorScheme = mode === 'auto' ? host : mode
+    output.textContent = modes[mode][0]
+    if (index !== 2) {
+      trigger.innerHTML = icon(mode)
+      trigger.title = '当前为' + modes[mode][0]
+      if (index === 0) trigger.title += '，点击切换到' + modes[keys[(keys.indexOf(mode)+1)%3]][0]
+      else trigger.innerHTML += '<span>' + modes[mode][0].slice(0,2) + '</span><svg class="chev" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>'
+      trigger.setAttribute('aria-label',trigger.title)
+    }
+    group.querySelectorAll('[data-mode]').forEach(button => button.setAttribute('aria-pressed',String(button.dataset.mode === mode)))
+  }
+  group.classList.add(['cycle','dropdown','segments'][index])
+  if (index !== 2) group.append(trigger)
+  if (index === 0) trigger.onclick = () => {
+    mode = keys[(keys.indexOf(mode)+1)%3]
+    render()
+  }
+  if (index === 1) {
+    group.append(menu)
+    toggle(trigger,menu,false)
+    trigger.onclick = () => {
+      toggle(trigger,menu,menu.hidden)
+      if (!menu.hidden) menu.querySelector('[aria-pressed=true]').focus()
+    }
+  }
+  if (index !== 0) keys.forEach(key => {
+    const button = doc.createElement('button')
+    button.dataset.mode = key
+    button.title = modes[key][0]
+    button.setAttribute('aria-label',button.title)
+    button.innerHTML = icon(key) + (index === 1 ? button.title : '')
+    button.onclick = () => {
+      mode = key
+      render()
+      close()
+      if (index === 1) trigger.focus()
+    }
+    const container = index === 1 ? menu : group
+    container.append(button)
+  })
+  palette.onclick = () => {
+    toggle(palette,palettes,palettes.hidden)
+    if (!palettes.hidden) find(':checked').focus()
+  }
+  palettes.onchange = event => doc.documentElement.dataset.palette = event.target.value
+  palettes.onclick = event => {
+    if (event.target.matches('input')) { close(); palette.focus() }
+  }
+  function dismiss(event) {
+    if (!group.contains(event.target) && index === 1) toggle(trigger,menu,false)
+    if (!event.target.closest('.palette-wrap')) toggle(palette,palettes,false)
+  }
+  doc.addEventListener('pointerdown',dismiss)
+  doc.addEventListener('focusin',dismiss)
+  frame.contentWindow.addEventListener('blur',close)
+  doc.addEventListener('keydown',event => {
+    if (event.key === 'Escape') {
+      if (!menu.hidden) trigger.focus()
+      if (!palettes.hidden) palette.focus()
+      close()
+    }
+  })
+  new ResizeObserver(() => frame.style.height = Math.ceil(find('main').getBoundingClientRect().height)+'px').observe(find('main'))
+  render()
+  redraw.push(render)
+}
+document.querySelectorAll('iframe').forEach((frame,index) => {
+  frame.onload = () => setup(frame,index)
+  frame.srcdoc = '<!doctype html><html lang="zh-CN" data-palette="sea"><meta charset="utf-8">' + document.querySelector('#panel').innerHTML
+})
+document.querySelectorAll('.options button').forEach(button => button.onclick = () => {
+  const group = button.parentElement
+  group.querySelectorAll('button').forEach(item => item.setAttribute('aria-pressed',String(item === button)))
+  if (group.id === 'host') {
+    host = button.value
+    redraw.forEach(render => render())
+  } else document.body.style.setProperty('--width',button.value === 'auto' ? '450px' : button.value + 'px')
+})
+</script>
+</html>

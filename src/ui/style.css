@@ -73,9 +73,9 @@ svg{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;strok
 button,select,input{font:inherit;color:inherit;background:var(--base);border:1px solid var(--line);border-radius:10px;padding:9px 12px;max-width:100%;min-width:0}
 select option{background:var(--base);color:var(--ink)}
 button,select{cursor:pointer}
-button:hover,select:enabled:hover,#palettes label:hover{background:var(--wash)}
+button:hover,select:enabled:hover,.picker label:hover{background:var(--wash)}
 button:disabled{opacity:.55;cursor:wait}
-:focus-visible,#palettes label:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+:focus-visible,.picker label:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
 header{position:relative;margin-bottom:clamp(14px,3vw,24px)}
 header>button,#palette,#settings{display:flex;align-items:center;justify-content:center;height:36px;min-width:36px;padding:0;color:var(--muted);background:transparent;border-color:transparent}
 header>button:hover,header>button:active,#palette:hover,#palette:active,#settings:hover,#settings:active,#palette[aria-expanded=true],#settings[aria-expanded=true],main:has(dialog[open]) #settings{color:var(--accent);background:var(--wash)}
@@ -92,12 +92,21 @@ header:has(~ #stats:is([hidden],[aria-busy=true])) #badge::before,#badge[data-st
 #errorText{flex:1;min-width:0}
 #retry{flex:none;padding:4px 10px;border-radius:8px;font-size:.86em;font-weight:600;color:var(--red);background:color-mix(in srgb,var(--red) 10%,var(--base));border-color:color-mix(in srgb,var(--red) 28%,transparent)}
 #retry:enabled:hover{background:color-mix(in srgb,var(--red) 18%,var(--base))}
-.palette-wrap,.account-wrap{position:relative;flex:none}
+.picker,.account-wrap{position:relative;flex:none}
+#theme{display:flex;align-items:center;justify-content:center;gap:5px;width:82px;height:32px;padding:0;font-size:13px;white-space:nowrap}
+#theme:hover,#theme[aria-expanded=true]{background:var(--wash);color:var(--accent)}
+#theme svg{width:16px;height:16px}
+#theme .theme-chev{width:13px;height:13px}
+#theme[aria-expanded=true] .theme-chev{transform:rotate(180deg)}
 #palette{gap:3px;padding:0 7px}
 #palette svg{width:14px;height:14px}
 #palette[aria-expanded=true] svg{transform:rotate(180deg)}
 .swatch{display:block;width:25px;height:16px;border-radius:6px;background:linear-gradient(115deg,var(--sky) 38%,var(--peak) 39% 68%,var(--sun) 69%);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 16%,transparent)}
-#palettes,#accountMenu{position:absolute;z-index:2;top:calc(100% + 6px);right:0;display:grid;gap:3px;max-height:70vh;overflow:auto;padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--base);box-shadow:0 8px 32px light-dark(#08182424,#00000080)}
+#palettes,#themes,#accountMenu{position:absolute;z-index:2;top:calc(100% + 6px);right:0;display:grid;gap:3px;max-height:70vh;overflow:auto;padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--base);box-shadow:0 8px 32px light-dark(#08182424,#00000080)}
+#themes{width:150px}
+header:has(#accountWrap:not([hidden])) #themes{right:50%;transform:translateX(50%)}
+#themes label{gap:9px;padding:8px 10px;font-size:13px}
+#themes svg{width:16px;height:16px}
 #palettes{width:158px}
 #accountMenu{width:min(248px,calc(100vw - 20px))}
 #accountMenuList{display:grid;gap:2px}
@@ -112,10 +121,10 @@ header:has(~ #stats:is([hidden],[aria-busy=true])) #badge::before,#badge[data-st
 #accountMenu .menu-action{color:var(--muted);font-weight:500}
 #accountMenu .menu-action:hover{color:var(--accent)}
 #accountMenu .menu-action svg{width:15px;height:15px;color:currentColor}
-#palettes label{display:flex;align-items:center;gap:10px;position:relative;padding:9px 12px;border-radius:8px;cursor:pointer;font-size:14px}
-#palettes input{position:absolute;opacity:0;width:1px;height:1px;padding:0;margin:0}
-#palettes label:has(:checked){background:var(--wash);color:var(--accent);font-weight:650}
-#palettes label:has(:checked)::after{content:"";margin-left:auto;width:5px;height:10px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+.picker label{display:flex;align-items:center;gap:10px;position:relative;padding:9px 12px;border-radius:8px;cursor:pointer;font-size:14px}
+.picker input{position:absolute;opacity:0;width:1px;height:1px;padding:0;margin:0}
+.picker label:has(:checked){background:var(--wash);color:var(--accent);font-weight:650}
+.picker label:has(:checked)::after{content:"";margin-left:auto;width:5px;height:10px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
 
 .overview,.quota,main>form,dialog{background:var(--base);border:1px solid var(--line);border-radius:var(--radius)}
 .overview{overflow:hidden}
@@ -274,11 +283,13 @@ dialog form h2{display:none}
   main{padding:0;font-size:16px}
   main:has(#stats[hidden]){max-width:480px}
   header{gap:12px}
+  header:has(~ #stats[hidden]){gap:6px}
   #badge{font-size:14px}
   header>button,#palette,#settings{height:40px;min-width:40px;background:var(--base);border-color:var(--line)}
+  #theme{height:40px;width:86px}
   #palette{padding:0 12px;gap:6px}
-  #settings:has(#headerAccount:not(:empty)){padding:0 10px 0 12px;gap:6px}
-  #headerAccount:not(:empty),.account-chev{display:block}
+  header:has(~ #stats:not([hidden])) #settings:has(#headerAccount:not(:empty)){padding:0 10px 0 12px;gap:6px}
+  header:has(~ #stats:not([hidden])) :is(#headerAccount:not(:empty),.account-chev){display:block}
   #stats{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(16px,1.8vw,24px)}
   .overview{display:contents}
   .landscape,.metrics{border:1px solid var(--line);border-radius:var(--radius)}
@@ -303,8 +314,10 @@ dialog form h2{display:none}
   #error:not([hidden])+#stats #otherPeriods{margin-top:8px;padding-top:8px}
   #error:not([hidden])+#stats .metrics{padding-block:14px}
 }
-@media(max-width:440px){
+@media(max-width:480px){
   header{gap:4px}
+}
+@media(max-width:440px){
   h1{margin-right:4px}
   #palette svg{display:none}
   .metrics>div{padding-inline:clamp(8px,2.8vw,14px)}
@@ -313,20 +326,26 @@ dialog form h2{display:none}
   #tokens .copy-hint,#tokens .copy-done{width:13px;height:13px}
   .metrics dt{gap:4px}
 }
+@media(max-width:419px){
+  #badge{font-size:0;gap:0}
+}
 @media(max-width:374px){
   .cachePrefix{display:none}
+  .logo{display:none}
+  header{gap:2px}
 }
 @media(max-width:359px){
   main{padding:10px}
-  .logo{display:none}
-  header{gap:2px}
-  #badge{gap:4px}
   .metrics dd{font-size:clamp(15px,5.35vw,18px)}
   .metrics>div{padding-inline:8px}
   #tokenCopy[data-mode=toast]{left:8px}
   .spend{padding-inline:13px}
   .quota{padding:13px;font-size:13px}
   #left{font-size:21px}
+}
+@media(max-width:335px){
+  #theme{width:46px;gap:3px}
+  #themeLabel{display:none}
 }
 @media(max-width:300px){
   h1{font-size:14px}
@@ -340,7 +359,7 @@ dialog form h2{display:none}
   .spend dt{font-size:12px}
 }
 @media(prefers-reduced-motion:no-preference){
-  button,select,#palettes label{transition:background-color .15s,color .15s,opacity .15s}
+  button,select,.picker label{transition:background-color .15s,color .15s,opacity .15s}
   [data-switching],[data-switching] *{transition:none!important}
   #refresh:disabled svg{animation:spin 1.2s linear infinite}
   .loading,.skel{animation:pulse 1.5s ease-in-out infinite}
@@ -352,5 +371,5 @@ dialog form h2{display:none}
   #meter i,.mini-meter i{background:Highlight;forced-color-adjust:none}
   .meter-pace{background:CanvasText;box-shadow:0 0 0 1.5px Canvas;forced-color-adjust:none}
   .swatch{forced-color-adjust:none}
-  #palettes label:has(:checked),#accountMenu .menu-account[aria-checked=true],.saved-pick[aria-current=true]{border:2px solid Highlight}
+  .picker label:has(:checked),#accountMenu .menu-account[aria-checked=true],.saved-pick[aria-current=true]{border:2px solid Highlight}
 }

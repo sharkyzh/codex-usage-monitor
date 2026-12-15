@@ -12,7 +12,19 @@
       <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10"/><path d="M8 20v-5m5 8V9m6 11v-8m5 5v-5"/></svg>
       <h1>今日用量</h1>
       <span id="badge" role="status">连接中</span>
-      <div class="palette-wrap">
+      <div class="picker">
+        <button id="theme" type="button" aria-label="明暗模式" aria-expanded="false" aria-controls="themes">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><use id="themeIcon" href="#theme-auto"/></svg>
+          <span id="themeLabel">跟随</span>
+          <svg class="theme-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+        </button>
+        <div id="themes" role="radiogroup" aria-label="明暗模式" hidden>
+          <label><input type="radio" name="theme" value="auto" checked><svg viewBox="0 0 24 24" aria-hidden="true"><g id="theme-auto"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M12 17v4m-4 0h8"/></g></svg>跟随软件</label>
+          <label><input type="radio" name="theme" value="light"><svg viewBox="0 0 24 24" aria-hidden="true"><g id="theme-light"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g></svg>浅色</label>
+          <label><input type="radio" name="theme" value="dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="theme-dark" d="M20.5 14.5A9 9 0 0 1 9.5 3.4a9 9 0 1 0 11 11.1Z"/></svg>深色</label>
+        </div>
+      </div>
+      <div class="picker">
         <button id="palette" type="button" aria-label="配色主题" title="配色主题" aria-expanded="false" aria-controls="palettes">
           <span class="swatch" aria-hidden="true"></span>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>

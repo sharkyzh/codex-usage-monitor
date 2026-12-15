@@ -125,6 +125,10 @@ const quotaTone = (ratio: number) => ratio >= .95 ? 'red' : ratio >= .8 ? 'orang
 const accountWrap = byId('accountWrap')
 const settingsBtn = byId('settings')
 const accountMenu = byId('accountMenu')
+byId('badge').onmouseenter = () => {
+  const badge = byId('badge')
+  badge.title = badge.textContent!
+}
 function accountHost(address: string) {
   try { return new URL(address).host }
   catch { return address }
@@ -142,7 +146,7 @@ function closeAccountMenu(returnFocus = false) {
 }
 function openAccountMenu() {
   if (accountWrap.hidden || busy) return
-  closePalette()
+  closePickers()
   accountMenu.hidden = false
   settingsBtn.setAttribute('aria-expanded', 'true')
   const focusTarget = accountMenu.querySelector<HTMLButtonElement>('.menu-account[aria-checked="true"], button')
@@ -480,7 +484,7 @@ function showSettings(view: 'accountSummary' | 'switchForm' | 'logoutPrompt',
   target?: { mode: 'single', account: AccountSummary } | { mode: 'all' }) {
   if (!current?.account) return
   closeAccountMenu()
-  closePalette()
+  closePickers()
   const { account, sources } = current
   const accounts = savedAccounts(current)
   dialogMessage()
@@ -564,7 +568,7 @@ async function run(name = 'read_monitor', args: Record<string,unknown> = {}) {
     byId('badge').textContent = name === 'connect_account' ? '等待登录'
       : name === 'switch_account' ? '切换中' : '更新中'
   }
-  const actions = document.querySelectorAll<HTMLButtonElement>('header button:not(#palette), #retry, form button, dialog button')
+  const actions = document.querySelectorAll<HTMLButtonElement>('header button:not(.picker button), #retry, form button, dialog button')
   actions.forEach(b => b.disabled = true)
   groups.disabled = true
   if (name === 'select_group' && current?.snapshot && groups.selectedOptions.length) {
@@ -656,7 +660,7 @@ async function run(name = 'read_monitor', args: Record<string,unknown> = {}) {
     byId('stats').setAttribute('aria-busy', 'false')
     groups.disabled = groups.options.length < 2
     actions.forEach(b => b.disabled = false)
-    document.querySelectorAll<HTMLButtonElement>('header button:not(#palette), dialog button').forEach(b => b.disabled = false)
+    document.querySelectorAll<HTMLButtonElement>('header button:not(.picker button), dialog button').forEach(b => b.disabled = false)
     schedule()
   }
 }
@@ -770,63 +774,91 @@ document.onvisibilitychange = () => {
   if (!document.hidden && !dialog.open && accountMenu.hidden && form.hidden) void run()
   else schedule()
 }
-const palette = byId('palette')
-const palettes = byId('palettes')
-const paletteKey = 'usage-monitor.palette'
-const choices = palettes.querySelectorAll<HTMLInputElement>('input')
 function withoutTransition(update: () => void) {
   document.documentElement.dataset.switching = ''
   update()
   void document.documentElement.offsetHeight
   delete document.documentElement.dataset.switching
 }
-function applyPalette(choice: HTMLInputElement) {
-  withoutTransition(() => { document.documentElement.dataset.palette = choice.value })
-  palette.title = '配色主题 · ' + choice.parentElement!.textContent
-}
-try {
-  const saved = localStorage.getItem(paletteKey)
-  choices.forEach(choice => { if (choice.value === saved) choice.checked = true })
-} catch { /* 宿主可能禁用本地存储。 */ }
-applyPalette(palettes.querySelector<HTMLInputElement>(':checked')!)
-function closePalette(returnFocus = false) {
-  palettes.hidden = true
-  palette.setAttribute('aria-expanded', 'false')
-  if (returnFocus) palette.focus()
-}
-choices.forEach(choice => {
-  choice.onchange = () => {
-    applyPalette(choice)
-    try { localStorage.setItem(paletteKey, choice.value) } catch { /* 仅在当前面板生效。 */ }
+function bindPicker(id: string, apply: (value: string, label: string) => void) {
+  const button = byId(id)
+  const menu = byId(button.getAttribute('aria-controls')!)
+  const key = 'usage-monitor.' + id
+  const choices = menu.querySelectorAll<HTMLInputElement>('input')
+  const selected = () => menu.querySelector<HTMLInputElement>(':checked')!
+  function update() {
+    const choice = selected()
+    const label = choice.parentElement!.textContent!
+    button.title = menu.getAttribute('aria-label') + ' · ' + label
+    button.setAttribute('aria-label', button.title)
+    apply(choice.value, label)
   }
-  choice.onclick = e => { if (e.detail) closePalette(true) }
+  try {
+    const saved = localStorage.getItem(key)
+    choices.forEach(choice => { if (choice.value === saved) choice.checked = true })
+  } catch { /* 宿主可能禁用本地存储。 */ }
+  update()
+  function close(returnFocus = false) {
+    menu.hidden = true
+    button.setAttribute('aria-expanded', 'false')
+    if (returnFocus) button.focus()
+  }
+  choices.forEach(choice => {
+    choice.onchange = () => {
+      update()
+      try { localStorage.setItem(key, choice.value) } catch { /* 仅在当前面板生效。 */ }
+    }
+    choice.onclick = e => { if (e.detail) close(true) }
+  })
+  button.onclick = () => {
+    if (!menu.hidden) return close()
+    closeAccountMenu()
+    menu.hidden = false
+    button.setAttribute('aria-expanded', 'true')
+    selected().focus()
+  }
+  menu.onkeydown = e => {
+    if (['Escape','Enter',' '].includes(e.key)) {
+      e.preventDefault()
+      close(true)
+    }
+  }
+  function dismiss(e: Event) {
+    if (!menu.hidden && !e.composedPath().includes(button.parentElement!)) close()
+  }
+  document.addEventListener('pointerdown', dismiss)
+  document.addEventListener('focusin', dismiss)
+  return close
+}
+const closePalette = bindPicker('palette', value => {
+  withoutTransition(() => { document.documentElement.dataset.palette = value })
 })
-palette.onclick = () => {
-  if (!palettes.hidden) return closePalette()
-  closeAccountMenu()
-  palettes.hidden = false
-  palette.setAttribute('aria-expanded', 'true')
-  palettes.querySelector<HTMLInputElement>(':checked')!.focus()
-}
-palettes.onkeydown = e => {
-  if (['Escape','Enter',' '].includes(e.key)) {
-    e.preventDefault()
-    closePalette(true)
-  }
-}
-function dismissPalette(e: Event) {
-  if (!palettes.hidden && !e.composedPath().includes(palette) && !e.composedPath().includes(palettes)) closePalette()
-}
-document.addEventListener('pointerdown', dismissPalette)
-document.addEventListener('focusin', dismissPalette)
-function theme(value?: string) {
-  if (value && document.documentElement.style.colorScheme !== value) {
+let hostTheme = ''
+let themeMode = 'auto'
+function applyTheme() {
+  const value = themeMode === 'auto' ? hostTheme : themeMode
+  if (document.documentElement.style.colorScheme !== value) {
     withoutTransition(() => { document.documentElement.style.colorScheme = value })
   }
 }
-app.onhostcontextchanged = ctx => theme(ctx.theme)
+const closeTheme = bindPicker('theme', (value, label) => {
+  themeMode = value
+  byId('themeIcon').setAttribute('href', '#theme-' + value)
+  byId('themeLabel').textContent = value === 'auto' ? '跟随' : label
+  applyTheme()
+})
+function closePickers() {
+  closePalette()
+  closeTheme()
+}
+function updateHostTheme(value?: string) {
+  if (!value) return
+  hostTheme = value
+  applyTheme()
+}
+app.onhostcontextchanged = ctx => updateHostTheme(ctx.theme)
 app.connect().then(() => {
-  theme(app.getHostContext()?.theme)
+  updateHostTheme(app.getHostContext()?.theme)
   return run()
 }).catch(() => {
   byId('stats').hidden = true
