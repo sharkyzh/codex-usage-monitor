@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>今日用量 · 配色预览</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eff1f4;color:#222733;font:14px/1.45 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;font-variant-numeric:tabular-nums}
+body.dark{color-scheme:dark;background:#101114;color:#edeef2}
+main{max-width:1280px;margin:auto;padding:36px clamp(10px,3vw,42px)}
+header,.row,.actions,.group,.tag,.legend,.tools,button,.choice,footer{display:flex;align-items:center}
+header,.row,.legend{justify-content:space-between}
+header,.tools{gap:12px;flex-wrap:wrap}
+header{padding-bottom:24px;border-bottom:1px solid #80879240}
+h1,h2,p{margin:0}
+h1{font-size:21px;letter-spacing:-.04em}
+h1 span{font-size:14px;font-weight:400;opacity:.7;margin-left:14px;letter-spacing:0}
+button,select{font:inherit;cursor:pointer;color:inherit;background:none;border:0;border-radius:7px;padding:0}
+button:focus-visible,select:focus-visible{outline:2px solid #528aff;outline-offset:3px}
+.tools{font-size:13px;gap:8px}
+.tools button,select{height:34px;padding:0 11px;gap:7px}
+.group{padding:3px;border-radius:10px;background:#83899720}
+.group button{height:28px}
+.tools>button,select{border:1px solid #858a993f}
+button[aria-pressed=true],.tools>button:hover,select:hover{background:#fff;box-shadow:0 1px 4px #13243515}
+.dark button[aria-pressed=true],.dark .tools>button:hover,.dark select:hover,.dark option{background:#30333a}
+svg.icon{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.75}
+#board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(14px,1.8vw,26px);margin-top:28px}
+.wide #board{grid-template-columns:1fr;max-width:1000px;margin:28px auto}
+.wide section{min-width:720px}
+.legend{padding:0 4px 13px;gap:8px}
+h2{font-weight:600;font-size:16px;letter-spacing:.04em}
+h2 b{font-weight:600;margin-right:10px;color:var(--brand);font-size:17px}
+.swatches{display:flex;gap:5px}
+.swatches i{width:17px;height:17px;border-radius:50%;box-shadow:inset 0 0 0 1px #17192112}
+section{min-width:0;container-type:inline-size}
+.sea{--bg:#f8fafd;--ink:#152842;--secondary:#52647c;--brand:#2564cc;--wash:#eaf2ff;--sky:#e4f2ff;--sun:#ff9957;--mid:#74b5ee;--deep:#154484}
+.forest{--bg:#f7f9f6;--ink:#1c312c;--secondary:#53695e;--brand:#237458;--wash:#e3f2e9;--sky:#f2f4df;--sun:#dd8047;--mid:#93b69c;--deep:#184f42}
+.dusk{--bg:#faf9fc;--ink:#29243b;--secondary:#665e79;--brand:#7253bc;--wash:#f1ecfc;--sky:#262553;--sun:#ffad87;--mid:#af9ced;--deep:#46387d}
+.dark .sea{--bg:#111b29;--ink:#edf4ff;--secondary:#a5bad3;--brand:#7eb7ff;--wash:#233c5d;--sky:#152f53}
+.dark .forest{--bg:#131f1d;--ink:#e7f6ed;--secondary:#a4beb2;--brand:#73d5ad;--wash:#204137;--sky:#193530}
+.dark .dusk{--bg:#1b1928;--ink:#f3eeff;--secondary:#bcb4d3;--brand:#b9a1ff;--wash:#392e55}
+article{--paper:white;--rule:color-mix(in srgb,var(--ink) 11%,transparent);--good:#167450;--warn:#ab570c;--bad:#c03a41;background:var(--bg);color:var(--ink);border-radius:20px;box-shadow:0 8px 22px #1a2b4709,0 1px 3px #1a2b470a,inset 0 0 0 1px #7f889622;padding:0 4.3cqw;font-size:13px}
+.dark article{--paper:color-mix(in srgb,var(--bg) 95%,white);--rule:#ffffff1c;--good:#78daba;--warn:#ffc173;--bad:#ff8989}
+.bar{height:66px}
+.actions{gap:15px;color:var(--secondary)}
+.actions .icon{width:18px;height:18px}
+.user{display:none}
+.tag{gap:8px}
+.tag strong{font-size:17px;letter-spacing:-.02em}
+.logo{width:26px;height:26px;background:var(--brand);display:flex;gap:2px;align-items:center;justify-content:center;border-radius:8px}
+.logo i{width:2.6px;background:var(--paper);border-radius:3px}
+.sync{color:var(--secondary);display:flex;align-items:center;font-size:12px;gap:5px;margin-left:3px}
+.sync:before{content:"";width:6px;height:6px;border-radius:100%;background:var(--good)}
+.chip{background:linear-gradient(115deg,var(--mid) 38%,var(--deep) 39% 68%,var(--sun) 69%);width:23px;height:15px;border-radius:5px}
+.grid{display:grid;grid-template-areas:"hero" "stats" "quota";grid-template-columns:minmax(0,1fr)}
+.hero,.stats,.quota{border:1px solid var(--rule);background:var(--paper)}
+.hero{position:relative;isolation:isolate;background:var(--sky);grid-area:hero;overflow:hidden;display:flex;flex-direction:column;justify-content:center;min-height:clamp(120px,34cqw,161px);padding-left:5cqw;border-radius:15px 15px 0 0;border-bottom:0}
+.dusk .hero,.dark .hero{color:#f8f8ff}
+.hero .art{width:100%;height:100%;position:absolute;inset:0;z-index:-2}
+.hero:after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,var(--sky) 1%,color-mix(in srgb,var(--sky) 93%,transparent) 22%,transparent 64%)}
+.plain .hero .art,.plain .hero:after{display:none}
+.plain .hero{background:var(--wash);color:var(--ink)}
+.choice{font-size:14px;font-weight:600;gap:8px}
+.choice span{font-size:12px;opacity:.83;font-weight:400}
+.eye{width:25px;height:27px;justify-content:center;margin-left:-4px}
+.eye:hover{background:#7e899633}
+.value{font:600 clamp(35px,10.1cqw,48px)/1.22 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.045em;margin-top:4px}
+.currency{font-size:.71em;vertical-align:.16em;margin-right:.09em}
+.stats{grid-area:stats;display:grid;grid-template-columns:1.04fr 1fr 1.04fr;padding:20px 0 21px;border-radius:0 0 15px 15px;border-top:0}
+.stat{padding-left:4.2cqw;position:relative}
+.stat+.stat{border-left:1px solid var(--rule)}
+.stat p{color:var(--secondary);display:flex;gap:5px;align-items:center;white-space:nowrap;font-size:12px}
+.stat p .icon{color:var(--brand);width:14px;height:14px}
+.stat strong{display:flex;align-items:center;gap:4px;font-size:clamp(18px,5.4cqw,25px);letter-spacing:-.03em;line-height:1.25;margin-top:7px;font-weight:600}
+.stat strong .icon{color:var(--secondary);width:12px;height:12px}
+.quota{grid-area:quota;margin-top:14px;border-radius:15px;padding:18px 4.6cqw}
+.title{font-size:15px;font-weight:600;gap:6px;display:flex;align-items:center}
+.title .icon{width:14px;height:14px}
+.period{color:var(--brand);background:var(--wash);border-radius:6px;font-size:12px;padding:3px 8px;font-weight:600}
+.balance{align-items:baseline;margin:17px 0 11px}
+.balance strong{font-size:24px;letter-spacing:-.035em;font-weight:600;margin-left:6px;color:var(--ink)}
+.balance b{font-size:14px;font-weight:600;color:var(--fill)}
+.line{height:9px;border-radius:3px;background:color-mix(in srgb,var(--ink) 10%,var(--paper));position:relative}
+.line:before{content:"";display:block;width:var(--used);height:100%;background:var(--fill);border-radius:3px}
+.line:after{content:"";position:absolute;left:73.1%;width:2px;height:15px;border-radius:2px;top:-3px;background:var(--ink);box-shadow:0 0 0 1.5px var(--paper)}
+.meta,.prediction,.balance,footer{color:var(--secondary)}
+.meta,.prediction{font-size:12px;margin-top:12px}
+.prediction{border-top:1px solid var(--rule);padding-top:12px}
+.prediction span{display:flex;align-items:center;gap:5px;color:var(--status);font-weight:600}
+.prediction .icon{width:15px;height:15px}
+footer{height:48px;justify-content:center;font-size:12px;gap:6px}
+.note{text-align:center;margin-top:24px;opacity:.72;font-size:12px}
+@media(max-width:1020px){#board{grid-template-columns:repeat(auto-fit,minmax(min(325px,100%),1fr))}}
+@container(max-width:350px){
+ .stat{padding-left:3cqw}.stat p{gap:3px}.stat strong .icon{display:none}.meta,.prediction{font-size:11px}
+ .actions{gap:10px}.choice{gap:5px;font-size:13px}.choice span{font-size:11px}
+}
+@container(max-width:305px){
+ .stat p .icon,.sync,.choice span{display:none}.balance strong{font-size:20px}.balance b{font-size:12px}
+ .stat strong{font-size:16px}.stat p{font-size:11px}.meta,.prediction{flex-wrap:wrap;gap:5px}.quota{padding:14px 3cqw}
+ .hero{min-height:104px}.value{font-size:31px}
+}
+@container(min-width:720px){
+ article{padding:0 3cqw}.grid{grid-template-areas:"hero quota" "stats stats";grid-template-columns:1.1fr 1fr;gap:16px}
+ .hero,.stats,.quota{border:1px solid var(--rule);border-radius:16px;margin:0}
+ .hero{padding-left:3cqw}.quota{padding:20px}.stat{padding-left:4cqw}.stat p,.meta,.prediction{font-size:13px}
+ .bar{height:76px}.tag strong{font-size:20px}.user{display:flex;gap:7px;align-items:center}.actions>.account{display:none}
+ .value{font-size:clamp(36px,5cqw,50px)}.actions{gap:20px}.stats{padding:22px 0}
+}
+@media(max-width:770px){.wide #board{overflow-x:auto;padding-bottom:12px;grid-template-columns:720px}}
+@media(max-width:600px){main{padding-top:20px}header{padding-bottom:16px}.tools{gap:5px}.tools button,select{padding:0 7px;font-size:12px}#board{margin-top:18px}}
+</style>
+<main>
+<header>
+  <h1>今日用量<span>配色预览</span></h1>
+  <div class="tools">
+    <div class="group"><button id="side" aria-pressed="true">侧边面板</button><button id="full" aria-pressed="false">全局页面</button></div>
+    <select id="state" aria-label="额度状态"><option>额度正常</option><option>即将用尽</option><option>余额不足</option></select>
+    <button id="art"></button><button id="mode"></button>
+  </div>
+</header>
+<div id="board"></div>
+<p class="note">模拟数据　可点眼睛隐藏金额，其他面板图标仅作展示</p>
+</main>
+<script>
+const icons={
+  eye:'<path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  hidden:'<path d="m3 3 18 18M9 5Q17 3 22 12l-3 4M6 7l-4 5q5 9 14 6"/>',
+  account:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  refresh:'<path d="M4 4v6h6m10 10v-6h-6M4 10a8.2 8.2 0 0 1 15-3M20 14a8.2 8.2 0 0 1-15 3"/>',
+  tokens:'<path d="m2 7 10-5 10 5-10 5Zm0 5 10 5 10-5M2 17l10 5 10-5"/>',
+  requests:'<path d="M3 7h18l-5-5m5 15H3l5 5"/>',
+  cache:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"/>',
+  copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v12h1"/>',
+  down:'<path d="m6 9 6 6 6-6"/>',
+  ok:'<circle cx="12" cy="12" r="9.5"/><path d="m8 12 3 3 5-6"/>',
+  warn:'<path d="M12 3 1 21h22Z M12 10v4m0 3v.1"/>',
+  art:'<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m4 18 5-4 3 2 5-6 4 5"/>',
+  dark:'<path d="M21 14A9.3 9.3 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z"/>',
+  light:'<circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/>'
+}
+const icon=name=>'<svg class="icon '+name+'" viewBox="0 0 24 24" aria-hidden="true">'+icons[name]+'</svg>'
+const themes=[['sea','晴海蓝'],['forest','松针绿'],['dusk','暮光紫']]
+const $=id=>document.getElementById(id)
+let dark=false,plain=false,wide=false
+const hidden=[false,false,false]
+const repeat=(n,fn)=>Array.from({length:n},(_,i)=>fn(i)).join('')
+function scene(theme){
+  let seed=72
+  const random=()=>(seed=seed*16807%2147483647)/2147483647
+  const path=(color,d)=>'<path fill="'+color+'" d="'+d+'"/>'
+  const circle=(x,y,r,f)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+f+'"/>'
+  const clouds=(f)=>'<g fill="'+f+'"><path d="M100 54q35-1 44-4t20-1q9-9 23-3t12 5l39 3ZM266 27l30-3q13-8 22-2 14-7 26 0l32 5ZM166 68l56-4 29 4Z"/></g>'
+  const gulls=(f)=>'<path fill="none" stroke="'+f+'" stroke-width="1.25" stroke-linecap="round" d="M172 34q6-2 9 3 0-6 8-6m3-9q4-1 6 2 2-4 6-4m-2 24q4-1 7 3 1-5 6-5"/>'
+  const stars=()=>repeat(66,i=>{
+    const x=125+random()*230,y=random()*76
+    return i%11?circle(x,y,random()*.82+.2,'#fff9dfbf'):'<path transform="translate('+x+' '+y+')" fill="#fffbd7" d="M0-3 .7-.7 3 0 .7.7 0 3-.7.7-3 0-.7-.7Z"/>'
+  })
+  const moon=(x,y)=>'<path transform="translate('+x+' '+y+')" fill="#fff1c6" d="M3-14A14.5 14.5 0 1 0 14 7 13.8 13.8 0 0 1 3-14"/>'
+  function pines(x,y,n,dx,dy,h,fill){
+    return '<g fill="'+fill+'">'+repeat(n,i=>{
+      const size=(.45+random()*.72)*h
+      return '<use href="#pine-'+theme+'" transform="translate('+(x+i*dx)+' '+(y+i*dy)+') scale('+size/100+')"/>'
+    })+'</g>'
+  }
+  let sky,art
+  if(theme==='sea'){
+    sky=dark?['#14365b','#507faa','#ffbd87']:['#8dcdff','#dbefff','#fff6d5']
+    art=(dark?stars()+moon(225,37):circle(238,52,23,'#ff9b58')+clouds('#ffffff9e')+gulls('#275586'))+
+      path(dark?'#305782':'#8abbdf','M0 86 116 82 158 74 170 76 191 71 222 78 244 81 280 72 318 65 350 54V100H0Z')+
+      path(dark?'#275885':'#63b8e8','M0 84H350V130H0Z')+
+      repeat(125,()=>{const x=random()*340,y=85+random()*44;return path(Math.abs(x-231)<16?'#fff6c5aa':'#e3f9ff88','M'+x+' '+y+'h'+(random()*23+2)+'l-4 '+(random()*1.1+.3)+'Z')})+
+      path('#3073ac','M350 60 336 63 324 69 313 71 301 81 263 87H350Z')+
+      '<g transform="translate(280 24)"><path d="M0-4V5" stroke="#17355a" stroke-width="1.3"/>'+
+      path('#163259','M-7 10-6 5 0 1 6 5 7 10V18H-7Z')+
+      path('#ffdb8a','M-4 9H4V15H-4Z')+path('#fff9e4','M-6 19H6L10 65H-10Z')+
+      path('#ef6240','M-7 30H7L8 41H-8ZM-9 52H9L10 64H-10Z')+
+      path('#1c3a6a4f','M2 19H6L10 65H3Z')+
+      '<path d="M-10 19H10M-9 18V14H9V18M0 23v4m0 17v5" fill="none" stroke="#163259" stroke-width="1.7"/>'+
+      path('#fff5da','M10 56 18 48 36 53V65H10Z')+path('#d95338','M8 55 17 47H34L40 55Z')+
+      path('#19375c','M14 58H18V65H14ZM27 58H30V61H27Z')+'</g>'+
+      path(dark?'#112445':'#194783','M350 78 331 79 324 84 279 84 257 88 248 96 241 99 249 101 234 106 218 111 274 113 231 120 222 125 190 130H350Z')+
+      path('#376fa4','M276 85 259 90 253 97 272 91 252 104 282 98 306 88 291 90 301 85ZM245 109 271 103 258 110Z')+
+      path('#102f5c','M350 91 330 90 311 98 298 99 268 123 247 130H350Z')+
+      path('#ffbb64','M350 79 323 82 266 85 255 89 276 87 286 89 308 85 350 83Z')+
+      path('#e6faff','M183 114 225 112 261 114 220 115ZM215 123l37-6-14 4Z')
+  }else if(theme==='forest'){
+    sky=dark?['#123833','#427068','#ebc290']:['#c3dccc','#f9edc6','#fff5d8']
+    art=(dark?stars()+moon(223,34):circle(235,49,25,'#ffbd60')+clouds('#fffbee88')+gulls('#446d62'))+
+      path(dark?'#40625c':'#aabda0','M0 83 136 68 188 58 206 63 226 72 275 48 296 45 350 19V130H0Z')+
+      path(dark?'#2e564f':'#749c84','M0 100 138 87 180 74 230 82 270 66 350 48V130H0Z')+
+      pines(135,91,37,4,-.38,17,dark?'#284b47':'#749c84')+
+      path(dark?'#94b7a459':'#fff7cfaf','M90 99Q180 68 256 84L310 90 199 89 248 93 100 106Z')+
+      pines(220,102,32,4,-1,38,'#376e5a')+
+      path('#376e5a','M114 130 202 104 310 76 350 67V130Z')+
+      path(dark?'#42664d':'#b9c978','M66 130Q217 91 272 92T350 77V130Z')+
+      '<path fill="none" stroke="#fff8dc99" stroke-width="2.5" d="M277 74c-14-7 10-10-11-18q-9-3-8-9"/>'+
+      path('#a64122','M247 85 259 73 289 75 295 96 247 96Z')+
+      path('#e77a3c','M246 84 258 70 271 84V97H246Z')+
+      path('#243e34','M243 86 258 68H287L301 86H269L258 73 247 86ZM274 78V66H279V78ZM256 87H261V97H256Z')+
+      path('#fff6bf','M249 87H253V92H249ZM276 88H282V92H276ZM286 88H292V92H286Z')+
+      path('#ffefb5','M259 96Q221 103 245 106T232 130H203Q267 110 234 108T259 96Z')+
+      pines(192,109,5,8,-2,37,'#245945')+pines(301,102,6,9,-2,72,'#245945')+
+      path('#17483d','M350 88Q272 117 240 130H350ZM92 130 172 111 205 112 226 118 149 130Z')+
+      pines(291,128,7,10,-2,74,'#123c35')+pines(154,136,7,9,-1,27,'#245945')
+  }else{
+    sky=dark?['#181734','#503b82','#f08c82']:['#282760','#8060b2','#ffb08c']
+    art=stars()+moon(253,32)+
+      path('#ffcbac91','M154 71 231 67 258 70 206 71ZM248 61 337 56 350 61Z')+
+      path('#8664a7','M0 99 141 86 192 71 225 84 239 78 282 90 322 68 350 56V130H0Z')+
+      path('#58468b','M97 130 166 87 222 99 258 83 305 95 350 67V130Z')+
+      path('#342d68','M103 130 196 100 239 107 291 83 350 74V130Z')+
+      '<g transform="translate(289 64)">'+path('#211c45','M-17 9A17 17 0 0 1 17 9V23H-17Z')+
+      path('#cca2db','M-17 8A17 17 0 0 1 0-8Q-10-4-10 8Z')+
+      path('#191935','M-9 2-23-11-19-15-6-2ZM-27-12-20-19-17-16-24-9ZM-21 8H21V11H-21Z')+
+      path('#ffce8c','M-14 14H-9V18H-14ZM-6 14H-1V18H-6ZM2 14H7V18H2Z')+'</g>'+
+      path('#201b45','M137 130Q206 122 250 94T350 89V130Z')+
+      pines(310,99,7,7,-1,40,'#201b45')+pines(219,120,6,7,-3,16,'#201b45')+
+      path('#13132e','M207 130 292 111 350 99V130Z')+pines(269,140,10,9,-2,44,'#13132e')+
+      '<path stroke="#f9e3e6" stroke-linecap="round" d="m205 36 26-18" opacity=".65"/>'
+  }
+  return `<svg class="art" viewBox="0 0 350 130" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="sky-${theme}" x2="0" y2=".68"><stop stop-color="${sky[0]}"/><stop offset=".68" stop-color="${sky[1]}"/><stop offset="1" stop-color="${sky[2]}"/></linearGradient>
+      <path id="pine-${theme}" d="M0-100-8-71-4-73-12-56-7-59-16-39-9-43-20-23-13-25-23-7-2-12-2 0H2V-12L21-7 12-26 20-23 9-44 16-39 7-60 12-56 4-74 8-71Z"/>
+      <filter id="grain-${theme}"><feTurbulence type="fractalNoise" baseFrequency=".73" numOctaves="3" stitchTiles="stitch"/></filter>
+    </defs>
+    <rect width="350" height="130" fill="url(#sky-${theme})"/>${art}
+    <rect width="350" height="130" filter="url(#grain-${theme})" opacity=".13"/>
+  </svg>`
+}
+function render(){
+  const level=$('state').selectedIndex
+  const spent=[32.68,43.20,48.20][level]
+  const pct=(spent*2).toFixed(1)
+  document.body.className=[dark?'dark':'',wide?'wide':'',plain?'plain':''].join(' ')
+  $('mode').innerHTML=icon(dark?'light':'dark')+(dark?'浅色':'深色')
+  $('art').innerHTML=icon('art')+(plain?'显示插画':'隐藏插画')
+  $('side').setAttribute('aria-pressed',!wide)
+  $('full').setAttribute('aria-pressed',wide)
+  $('board').innerHTML=themes.map(([theme,name],i)=>{
+    const amount=n=>hidden[i]?'••••':'$'+n.toFixed(2)
+    const status=['good','warn','bad'][level]
+    return `<section class="${theme}">
+      <div class="legend"><h2><b>${'ABC'[i]}</b>${name}</h2>
+        <div class="swatches">${['deep','brand','mid','sky','sun'].map(v=>'<i style="background:var(--'+v+')"></i>').join('')}</div>
+      </div>
+      <article style="--used:${pct}%;--fill:var(--${level?status:'brand'});--status:var(--${status})">
+        <div class="row bar">
+          <div class="tag"><div class="logo">${[8,16,11,6].map(h=>'<i style="height:'+h+'px"></i>').join('')}</div><strong>今日用量</strong><span class="sync">已同步</span></div>
+          <div class="actions"><span class="chip"></span>${icon('refresh')}${icon('account')}<span class="user">${icon('account')}demo${icon('down')}</span></div>
+        </div>
+        <div class="grid">
+          <div class="hero">
+            ${scene(theme)}
+            <div class="choice">今日消费<span>全部分组</span><button class="eye" aria-label="${hidden[i]?'显示':'隐藏'}金额" id="eye${i}">${icon(hidden[i]?'hidden':'eye')}</button></div>
+            <div class="value">${hidden[i]?'••••':'<span class="currency">$</span>'+spent.toFixed(2)}</div>
+          </div>
+          <div class="stats">
+            ${[['tokens','Token 用量','12.86M'],['requests','请求次数','1,286'],['cache','Token 缓存率','86.5%']].map(([id,label,val])=>
+              '<div class="stat"><p>'+icon(id)+label+'</p><strong>'+val+(id==='tokens'?icon('copy'):'')+'</strong></div>').join('')}
+          </div>
+          <div class="quota">
+            <div class="row"><div class="title">模拟分组 Pro${icon('down')}</div><span class="period">日额度</span></div>
+            <div class="row balance"><span>剩余<strong>${amount(50-spent)}</strong></span><b>已用 ${pct}%</b></div>
+            <div class="line"></div>
+            <div class="row meta"><span>已用 ${amount(spent)} / ${amount(50)}</span><span>6 小时 28 分后重置</span></div>
+            <div class="row prediction"><span>${icon(level?'warn':'ok')}${['本周期够用','即将用尽','余额不足'][level]}</span>周期已过 73.1%</div>
+          </div>
+        </div>
+        <footer>刚刚更新</footer>
+      </article>
+    </section>`
+  }).join('')
+  themes.forEach((_,i)=>$('eye'+i).onclick=()=>{hidden[i]=!hidden[i];render();$('eye'+i).focus({preventScroll:true})})
+}
+$('side').onclick=()=>{wide=false;render()}
+$('full').onclick=()=>{wide=true;render()}
+$('art').onclick=()=>{plain=!plain;render()}
+$('mode').onclick=()=>{dark=!dark;render()}
+$('state').onchange=render
+render()
+</script>
+</html>
