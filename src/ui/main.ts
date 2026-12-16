@@ -5,9 +5,13 @@ import type { AccountSummary, PanelState } from '../panel'
 
 const app = new App({ name: 'usage-monitor', version })
 const byId = (id: string) => document.getElementById(id)!
+const header = document.querySelector('header')!
+const badge = byId('badge')
 const form = document.querySelector('form')!
 const dialog = document.querySelector('dialog')!
 const footer = document.querySelector('footer')!
+const footerWrap = byId('footerWrap')
+const footerText = byId('footerText')
 const select = (id: string) => byId(id) as HTMLSelectElement
 const input = (id: string) => byId(id) as HTMLInputElement
 const groups = select('groups')
@@ -59,7 +63,7 @@ function paceLabel(pace: QuotaPace, compact = false) {
   if (pace.mode === 'day' && pace.elapsedDays != null && pace.totalDays != null) {
     return compact ? `${pace.elapsedDays}/${pace.totalDays}天` : `第 ${pace.elapsedDays}/${pace.totalDays} 天`
   }
-  return compact ? percent(pace.elapsedRatio) : '周期已过 ' + percent(pace.elapsedRatio)
+  return (compact ? '已过' : '周期已过 ') + percent(pace.elapsedRatio)
 }
 function formatForecast(w: QuotaWindow, pace: QuotaPace, ratio: number, now: number) {
   const forecast = pace.forecast
@@ -125,9 +129,24 @@ const quotaTone = (ratio: number) => ratio >= .95 ? 'red' : ratio >= .8 ? 'orang
 const accountWrap = byId('accountWrap')
 const settingsBtn = byId('settings')
 const accountMenu = byId('accountMenu')
-byId('badge').onmouseenter = () => {
-  const badge = byId('badge')
-  badge.title = badge.textContent!
+function setBadge(text: string, state: '' | 'idle' = '', active = false) {
+  badge.dataset.state = state
+  badge.dataset.busy = String(active)
+  badge.textContent = text
+  badge.title = text
+}
+badge.title = badge.textContent!
+function setFooter(text: string, tip = '', detail = false) {
+  footerText.textContent = text
+  footer.title = tip
+  footer.dataset.detail = String(detail && !!text)
+  if (tip && text) {
+    footerWrap.dataset.tip = tip
+    footerWrap.tabIndex = 0
+  } else {
+    delete footerWrap.dataset.tip
+    footerWrap.removeAttribute('tabindex')
+  }
 }
 function accountHost(address: string) {
   try { return new URL(address).host }
@@ -381,14 +400,16 @@ function draw(snapshot: Snapshot, selected?: string) {
   groups.title = groups.selectedOptions[0]?.text ?? ''
   const problem = usage.error ?? quotas.error ?? rate?.error
   const latestAt = Math.max(usage.at ?? 0, quotas.at ?? 0, rate?.at ?? 0) || null
-  footer.textContent = latestAt == null ? (pending.length ? '' : '未获取到数据')
-    : pending.length || problem ? '各项更新时间' : age(latestAt) + '更新'
   const times: string[] = []
+  let hasStale = false
+  let hasMissing = false
   for (const [label, key] of [['用量','usage'],['缓存率','rate'],['额度','quotas']] as const) {
     const reading = snapshot[key]
     if (!reading) continue
     const updating = pending.includes(key)
     const status = updating ? '更新中' : reading.error ? (reading.at == null ? '不可用' : '旧数据') : ''
+    if (status === '旧数据') hasStale = true
+    if (status === '不可用') hasMissing = true
     times.push(label + ' ' + time(reading.at) + (status ? ' · ' + status : ''))
     const markers = key === 'usage' ? '.usageState' : key === 'rate' ? '#rateState' : '#quotaState'
     for (const marker of document.querySelectorAll<HTMLElement>(markers)) {
@@ -396,17 +417,25 @@ function draw(snapshot: Snapshot, selected?: string) {
       marker.title = label + ' ' + time(reading.at) + '（北京时间）'
     }
   }
-  footer.title = times.join(' · ') + '（北京时间）'
+  const detailTip = times.join(' · ') + '（北京时间）'
+  const footerLabel = latestAt == null ? (pending.length ? '' : '未获取到数据')
+    : pending.length ? age(latestAt) + '更新 · 更新中'
+    : hasStale ? age(latestAt) + '更新 · 含旧数据'
+    : hasMissing || problem ? age(latestAt) + '更新 · 部分不可用'
+    : age(latestAt) + '更新'
+  setFooter(footerLabel, detailTip, !!(latestAt != null && (pending.length || problem)))
   warning(problem ? errors[problem] : '', !!problem && retryableProblems.has(problem))
   drawAmounts(snapshot, selected)
-  const badge = byId('badge')
   const allUnavailable = !!problem && !u && !quotas.data && (!rate || rate.data == null)
-  badge.dataset.state = pending.length || (!problem && !u) ? 'idle' : ''
-  badge.textContent = pending.length ? '更新中'
-    : allUnavailable ? '暂不可用'
-    : problem ? '部分不可用'
-    : !u ? '暂无数据'
-    : '已同步'
+  setBadge(
+    pending.length ? '更新中'
+      : allUnavailable ? '暂不可用'
+      : problem ? '部分不可用'
+      : !u ? '暂无数据'
+      : '已同步',
+    pending.length || (!problem && !u) ? 'idle' : '',
+    pending.length > 0
+  )
 }
 let busy = false
 let timer: number | undefined
@@ -528,7 +557,12 @@ function showSettings(view: 'accountSummary' | 'switchForm' | 'logoutPrompt',
       const targetAccount = logoutTarget.mode === 'single' ? logoutTarget.account : account
       const isCurrent = targetAccount.id === account.id
       byId('dialogTitle').textContent = '确认移除账号？'
-      byId('logoutDesc').textContent = `将移除账号 ${targetAccount.username} 的本机登录信息和缓存${isCurrent ? '，并自动切换到其他已保存账号' : ''}。同一 Windows 用户下的其他用量面板将同步更新。`
+      const strong = document.createElement('strong')
+      strong.textContent = targetAccount.username
+      byId('logoutDesc').replaceChildren(
+        '将移除账号 ', strong,
+        ` 的本机登录信息和缓存${isCurrent ? '，并自动切换到其他已保存账号' : ''}。同一 Windows 用户下的其他用量面板将同步更新。`
+      )
       byId('confirmLogout').textContent = '移除账号'
     }
   }
@@ -547,11 +581,12 @@ function closeSettings(returnFocus = false) {
 function schedule() {
   window.clearTimeout(timer)
   if (document.hidden || dialog.open || !accountMenu.hidden || !form.hidden || busy) return
-  timer = window.setTimeout(() => run(), Math.min(60000, midnight(Date.now()) + 86400000 - Date.now() + 50))
+  timer = window.setTimeout(() => run('read_monitor', {}, true), Math.min(60000, midnight(Date.now()) + 86400000 - Date.now() + 50))
 }
-async function run(name = 'read_monitor', args: Record<string,unknown> = {}) {
+async function run(name = 'read_monitor', args: Record<string,unknown> = {}, background = false) {
   if (busy) return
   busy = true
+  if (background) header.dataset.bgRefresh = 'true'
   closeAccountMenu()
   window.clearTimeout(timer)
   clearPreviousDay()
@@ -566,9 +601,12 @@ async function run(name = 'read_monitor', args: Record<string,unknown> = {}) {
       : '正在退出登录…'
   )
   else {
-    byId('badge').dataset.state = 'idle'
-    byId('badge').textContent = name === 'connect_account' ? '等待登录'
-      : name === 'switch_account' ? '切换中' : '更新中'
+    setBadge(
+      name === 'connect_account' ? '等待登录'
+        : name === 'switch_account' ? '切换中' : '更新中',
+      'idle',
+      true
+    )
   }
   const actions = document.querySelectorAll<HTMLButtonElement>('header button:not(.picker button), #retry, form button, dialog button')
   actions.forEach(b => b.disabled = true)
@@ -616,8 +654,7 @@ async function run(name = 'read_monitor', args: Record<string,unknown> = {}) {
       }
       if (name === 'select_group' && current?.snapshot) draw(current.snapshot, current.account?.group)
       warning(errors[state.error], retryableProblems.has(state.error))
-      byId('badge').dataset.state = ''
-      byId('badge').textContent = '未完成'
+      setBadge('未完成')
       return
     }
     current = state
@@ -626,8 +663,7 @@ async function run(name = 'read_monitor', args: Record<string,unknown> = {}) {
     byId('stats').hidden = true
     byId('refresh').hidden = !state.error
     document.title = '今日用量'
-    byId('badge').dataset.state = state.error ? '' : 'idle'
-    byId('badge').textContent = state.error ? '需处理' : '未登录'
+    setBadge(state.error ? '需处理' : '未登录', state.error ? '' : 'idle')
     warning(state.error ? errors[state.error] : '', !!state.error && retryableProblems.has(state.error))
     configure(state)
   } catch {
@@ -638,7 +674,7 @@ async function run(name = 'read_monitor', args: Record<string,unknown> = {}) {
     if (!current) {
       byId('quotaLabel').textContent = '额度暂不可用'
       quota.setAttribute('aria-busy', 'false')
-      footer.textContent = '未获取到数据'
+      setFooter('未获取到数据')
       document.querySelectorAll('.loading').forEach(node => node.classList.remove('loading'))
     }
     if (current?.snapshot) {
@@ -651,12 +687,12 @@ async function run(name = 'read_monitor', args: Record<string,unknown> = {}) {
       draw(snapshot, current.account?.group)
     }
     warning('插件响应超时或读取失败，请点击重试。', true)
-    byId('badge').dataset.state = ''
-    byId('badge').textContent = '未更新'
+    setBadge('未更新')
     byId('refresh').hidden = false
     document.title = '用量未更新'
   } finally {
     busy = false
+    delete header.dataset.bgRefresh
     byId('login').textContent = '继续登录'
     byId('confirmLogout').textContent = prevConfirmText || '退出登录'
     byId('stats').setAttribute('aria-busy', 'false')
@@ -688,8 +724,10 @@ privacy.onclick = () => {
   setPrivacy(hidden)
   try { localStorage.setItem(privacyKey, String(hidden)) } catch { /* 仅在当前面板生效。 */ }
 }
+const copyTimers = new WeakMap<HTMLElement, number>()
 async function copyValue(value: string, status: HTMLElement) {
   const isToken = status.id === 'tokenCopy'
+  window.clearTimeout(copyTimers.get(status))
   try {
     await navigator.clipboard.writeText(value)
     if (isToken) {
@@ -697,13 +735,13 @@ async function copyValue(value: string, status: HTMLElement) {
       byId('tokens').dataset.copied = 'true'
     }
     status.textContent = '已复制'
-    window.setTimeout(() => {
+    copyTimers.set(status, window.setTimeout(() => {
       if (status.textContent === '已复制') {
         status.textContent = ''
         delete status.dataset.mode
         if (isToken) delete byId('tokens').dataset.copied
       }
-    }, 1800)
+    }, 1800))
   } catch {
     delete status.dataset.mode
     if (isToken) delete byId('tokens').dataset.copied
@@ -773,7 +811,7 @@ form.onsubmit = e => {
     username:input('username').value.trim() })
 }
 document.onvisibilitychange = () => {
-  if (!document.hidden && !dialog.open && accountMenu.hidden && form.hidden) void run()
+  if (!document.hidden && !dialog.open && accountMenu.hidden && form.hidden) void run('read_monitor', {}, true)
   else schedule()
 }
 function withoutTransition(update: () => void) {
@@ -878,7 +916,6 @@ app.connect().then(() => {
   return run()
 }).catch(() => {
   byId('stats').hidden = true
-  byId('badge').dataset.state = ''
-  byId('badge').textContent = '未连接'
+  setBadge('未连接')
   warning('请在支持 MCP Apps 的 Codex 面板中打开。')
 })

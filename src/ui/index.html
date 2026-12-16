@@ -95,7 +95,7 @@
     <section id="stats" aria-busy="true">
       <div class="overview">
         <div class="landscape">
-          <svg class="postcard" viewBox="0 -80 350 210" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+          <svg class="postcard" viewBox="0 -190 350 320" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
             <defs>
               <linearGradient id="horizon" gradientUnits="userSpaceOnUse" x2="0" y1="0" y2="88">
                 <stop stop-color="var(--zenith)"/><stop offset=".68" stop-color="var(--haze)"/><stop offset="1" stop-color="var(--horizon)"/>
@@ -110,15 +110,18 @@
                 <use href="#pine" transform="translate(36) scale(.62)"/><use href="#pine" transform="translate(53) scale(.86)"/>
               </g>
             </defs>
-            <path fill="url(#horizon)" d="M0-80h350v210H0z"/>
+            <path fill="url(#horizon)" d="M0-190h350v320H0z"/>
             <g fill="var(--starlight,light-dark(transparent,#fff1c6))">
               <use href="#stars"/><use href="#stars" transform="translate(-24 -60)"/>
+              <use href="#stars" transform="translate(18 -118) scale(.82)" opacity=".78"/>
+              <use href="#stars" transform="translate(76 -170) scale(.72)" opacity=".55"/>
               <use href="#stars" transform="translate(90 -22) scale(.75)"/>
               <path transform="translate(235 36)" d="M3-14A14.5 14.5 0 1 0 14 7 13.8 13.8 0 0 1 3-14"/>
             </g>
             <g class="morning">
               <circle cx="236" cy="51" r="24" fill="light-dark(var(--sun),transparent)"/>
               <path fill="light-dark(#ffffff9e,transparent)" d="M100 54q35-1 44-4t20-1q9-9 23-3t12 5l39 3ZM266 27l30-3q13-8 22-2 14-7 26 0l32 5ZM166 68l56-4 29 4Z"/>
+              <path fill="light-dark(#ffffff6e,transparent)" d="M196-14l26-2q11-7 20-2 12-6 23 0l28 4Z"/>
               <path stroke="light-dark(var(--peak),transparent)" stroke-width="1.25" d="M172 34q6-2 9 3 0-6 8-6m3-9q4-1 6 2 2-4 6-4m-2 24q4-1 7 3 1-5 6-5"/>
             </g>
             <g class="sea">
@@ -209,7 +212,10 @@
       </div>
       <div class="quota" aria-label="分组额度" role="group" aria-busy="true">
         <div class="line quota-head">
-          <select id="groups" aria-label="分组额度" hidden></select>
+          <span class="group-select">
+            <select id="groups" aria-label="分组额度" hidden></select>
+            <svg class="group-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+          </span>
           <span id="quotaLabel">正在连接用量服务…</span>
         </div>
         <small id="quotaState"></small>
@@ -239,7 +245,7 @@
           </details>
         </div>
       </div>
-      <footer></footer>
+      <footer><span id="footerWrap"><span id="footerText"></span><svg class="footer-info" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 10v6m0-9h.01"/></svg></span></footer>
     </section>
     <form hidden>
       <h2>连接账号</h2>
@@ -284,9 +290,11 @@
             </div>
             <div id="savedAccountList"></div>
           </div>
-          <button id="switchAccount" type="button" class="primary">添加账号</button>
-          <button id="logout" type="button" class="danger">退出登录</button>
-          <button id="logoutAll" type="button" class="danger subtle" hidden>退出全部账号</button>
+          <div class="account-actions">
+            <button id="switchAccount" type="button" class="primary">添加账号</button>
+            <button id="logout" type="button" class="danger">退出登录</button>
+            <button id="logoutAll" type="button" class="danger subtle" hidden>退出全部账号</button>
+          </div>
         </div>
         <div id="switchForm" hidden></div>
         <div id="logoutPrompt" hidden>
