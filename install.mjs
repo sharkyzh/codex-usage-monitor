@@ -1,31 +1,50 @@
 import { execSync } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative } from 'node:path'
 
-process.chdir(import.meta.dirname)
-const root = process.cwd()
 const marketplace = 'usage-monitor-local'
+const plugin = 'plugins/usage-monitor'
+const files = ['.codex-plugin/plugin.json', '.mcp.json', 'server.cjs', 'panel.html']
 
 function codexJson(command) {
   return JSON.parse(execSync(command, { encoding:'utf8', stdio:['ignore','pipe','inherit'] }))
 }
 
+function installBundle(root) {
+  const paths = ['.agents/plugins/marketplace.json', ...files.map(file => join(plugin, file))]
+  // 先读取完整安装包，避免解压不全时覆盖原有版本。
+  const entries = paths.map(path => [path, readFileSync(path)])
+  for (const [path, data] of entries) {
+    const dest = join(root, path)
+    mkdirSync(dirname(dest), { recursive:true })
+    writeFileSync(dest, data)
+  }
+  process.chdir(root)
+}
+
 try {
   const [major, minor] = process.versions.node.split('.').map(Number)
   if (major < 22 || (major === 22 && minor < 16)) throw new Error('请安装 Node.js 22.16 或更高版本。')
+  process.chdir(import.meta.dirname)
+  const source = existsSync('package.json')
+  if (!source && !process.env.LOCALAPPDATA) throw new Error('找不到 Windows 本地应用数据目录。')
+  const root = source ? process.cwd() : join(process.env.LOCALAPPDATA, 'CodexUsageMonitor', 'marketplace')
   const { marketplaces } = codexJson('codex plugin marketplace list --json')
   const existing = marketplaces.find(m => m.name === marketplace)
-  if (existing && (!existsSync(existing.root) ||
+  if (existing && (!existsSync(existing.root) || !existsSync(root) ||
       relative(realpathSync.native(existing.root), realpathSync.native(root)) !== '')) {
-    throw new Error('同名市场已指向 ' + existing.root + '。请核对目录，未更改市场配置。')
+    throw new Error('同名市场已指向 ' + existing.root + '。请沿用原安装方式更新，未更改市场配置。')
   }
 
-  if (!existsSync('node_modules')) {
-    console.log('正在安装项目依赖…')
-    execSync('npm ci --ignore-scripts --no-audit --no-fund', { stdio:'inherit' })
+  if (source) {
+    if (!existsSync('node_modules')) {
+      console.log('正在安装项目依赖…')
+      execSync('npm ci --ignore-scripts --no-audit --no-fund', { stdio:'inherit' })
+    }
+    execSync('npm run build', { stdio:'inherit' })
   }
-  execSync('npm run build', { stdio:'inherit' })
-  const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
+  const { version } = JSON.parse(readFileSync(join(plugin, '.codex-plugin/plugin.json'), 'utf8'))
+  if (!source) installBundle(root)
   if (!existing) {
     console.log('正在注册本地市场…')
     codexJson('codex plugin marketplace add . --json')
@@ -35,9 +54,9 @@ try {
   if (result.version !== version) {
     throw new Error('安装版本不一致，预期 ' + version + '，实际 ' + result.version)
   }
-  for (const file of ['.codex-plugin/plugin.json', '.mcp.json', 'server.cjs', 'panel.html']) {
-    const source = readFileSync(join('plugins/usage-monitor', file))
-    if (!source.equals(readFileSync(join(result.installedPath, file)))) {
+  for (const file of files) {
+    const original = readFileSync(join(import.meta.dirname, plugin, file))
+    if (!original.equals(readFileSync(join(result.installedPath, file)))) {
       throw new Error('安装文件与构建结果不一致，文件为 ' + file)
     }
   }

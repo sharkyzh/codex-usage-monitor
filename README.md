@@ -4,44 +4,45 @@ Windows 本地 Codex 插件，按北京时间显示 Codex Proxy RS 当前账号�
 
 除了打开面板，还可以[在聊天中查询用量](#在聊天中查询用量)、比较多个账号的剩余额度或切换监控账号。
 
-## 一键构建、安装和更新
+![今日用量面板，展示模拟账号的消费、额度和缓存率](docs/preview.png)
 
-需要 Windows、支持 MCP Apps 的 Codex 桌面客户端，以及 PATH 中的 Codex CLI、Node.js 22.16 以上版本和 npm。已用 Node.js 24 测试。请使用本地会话，云端会话无法访问本机插件。
+## 快速安装
 
-使用完整源码目录时，首次安装和后续更新都可以双击根目录的 **`install.cmd`**。建议先完全退出 Codex，以免旧版文件被占用。脚本会在缺少 `node_modules` 时安装项目依赖，构建插件，按需注册本地市场，再安装并核对版本号和安装文件。成功后重新启动 Codex。脚本不会自动递增版本号或清除登录信息。
+准备 Windows、支持 MCP Apps 的 Codex 桌面客户端、Codex CLI、Node.js 22.16 或更高版本（推荐 24）和自己的 Codex Proxy RS 账号。在 PowerShell 中确认 `codex --version` 和 `node --version` 可用。安装和更新前请完全退出 Codex。
 
-在 PowerShell 中可运行 `.\install.cmd --no-pause`，结束时无需按键。若同名市场已指向其他目录，脚本会停止并显示原目录。若只拿到了预构建的安装包，请按下方说明手动安装。
+**以下方式任选一种。** 它们共用市场名 `usage-monitor-local`，更新时请沿用原方式。用 `codex plugin marketplace list` 可查看当前来源。
 
-## 手动安装
+### 方式一 · GitHub 插件市场
 
-1. 将安装包完整解压到长期保留的目录，保留隐藏的 `.agents` 和 `.codex-plugin`。已有源码目录也可直接使用其中已构建的版本。
-2. 在包含本文件和 `.agents` 的根目录打开 PowerShell，运行下方命令。它们会向当前用户的 Codex 添加本地市场和插件。本地市场只需注册一次。安装包已包含运行代码，无需执行 npm install。
-3. 重新打开 Codex，从主侧边栏的插件入口打开「今日用量」全局页面，无需先进入某个工作会话。也可以在本地会话侧面板中选择「今日用量」，或在聊天中使用 `@Usage Monitor 打开今日用量面板`。具体入口和标签展示取决于客户端版本。
+需要 Git 和 GitHub 访问权限。在独立的 PowerShell 窗口中运行以下命令，直接安装 `main` 分支中已构建的插件。
 
 ```powershell
-codex plugin marketplace add "."
-codex plugin add "usage-monitor@usage-monitor-local"
+codex plugin marketplace add sharkyzh/codex-usage-monitor --ref main
+codex plugin add "usage-monitor@usage-monitor-local" --json
 ```
 
-## 手动更新
+后续更新时运行以下两条命令。此渠道跟随 `main`，可能比最新正式版更新。
 
-Codex 从已注册的本地市场目录读取插件。可运行 `codex plugin marketplace list`，查看 `usage-monitor-local` 对应的目录。目录未变时，无需重新添加市场，也无需运行 `codex plugin marketplace upgrade`。
+```powershell
+codex plugin marketplace upgrade usage-monitor-local
+codex plugin add "usage-monitor@usage-monitor-local" --json
+```
 
-1. 完全退出 Codex 桌面客户端，在上述目录打开独立的 PowerShell 窗口。
-2. 根据更新来源准备新版插件，任选一种方式。
-   - 使用**新版安装包**时，将安装包完整解压到原安装目录，保留隐藏的 `.agents` 和 `.codex-plugin`。可直接进入下一步。
-   - **从源码更新**时，在更新源码后运行 `npm run build`，构建成功后再继续。首次构建或依赖变更时，先运行 `npm ci --ignore-scripts`。
-3. 运行下方命令重新安装插件，核对输出中的 `version` 和 `installedPath`。
+### 方式二 · 双击安装正式版
 
-   ```powershell
-   codex plugin add "usage-monitor@usage-monitor-local" --json
-   ```
+1. 在 [GitHub Releases](https://github.com/sharkyzh/codex-usage-monitor/releases) 中下载附件 **`usage-monitor-v版本号.zip`**。GitHub 自动提供的 `Source code` 是源码包。若尚无发行版，请使用方式一。
+2. 完整解压到新目录，保留 `.agents`、`.codex-plugin` 和 `.mcp.json`，双击 **`install.cmd`**。无需 Git、npm 或管理员权限。
+3. 看到「已安装并验证」后即可移走解压目录。插件市场保存在 `%LOCALAPPDATA%\CodexUsageMonitor\marketplace`。更新时下载新版并重复以上步骤，无需清除账号。
 
-4. 重新启动 Codex，打开「今日用量」面板。若要验证聊天工具，可在本地会话中输入 `@Usage Monitor 列出已保存的账号，标出当前账号`。该操作会将用户名和账号 ID 返回给聊天。确认 Codex 调用了 `list_accounts`，没有保存账号时返回空列表也表示工具已加载。
+如需校验下载文件，在下载目录执行 `Get-FileHash .\usage-monitor-v*.zip -Algorithm SHA256`，与同版本的 `.zip.sha256` 附件中的哈希值比对。
 
-**如果提示“拒绝访问”或 `failed to back up plugin cache entry`**，旧版插件目录可能仍被占用。确认已退出正在使用该插件的 Codex 桌面客户端和 CLI 会话，再从独立的 PowerShell 窗口重试第 3 步。
+### 首次使用与故障排查
 
-自行发布新版时，只需修改根目录 `package.json` 的 `version`，再运行一键脚本或 `npm run build`。构建会同步插件清单、锁文件中的项目版本和本文标题，服务端与面板也会使用该版本。Codex 根据 `plugins/usage-monitor/.codex-plugin/plugin.json` 中的版本选择安装缓存目录。
+重启 Codex，从主侧边栏的插件入口打开「今日用量」，或在本地会话中输入 `@Usage Monitor 打开今日用量面板`。填写服务根地址、用户名，在 Windows 密码框中登录。云端会话无法访问本机插件。
+
+- **出现同名市场提示**时，脚本会停止。原先手动注册本地目录的用户可将新版 ZIP 完整解压到原目录，在该目录执行 `codex plugin add "usage-monitor@usage-monitor-local" --json`。请保留该目录。
+- **提示“拒绝访问”或 `failed to back up plugin cache entry`** 时，请退出正在使用插件的 Codex 桌面客户端和 CLI 会话，再从独立的 PowerShell 窗口重试。
+- **使用完整源码**时，还需要 npm。双击根目录的 `install.cmd` 会在缺少 `node_modules` 时安装依赖，构建后从源码目录注册并安装。依赖变更后先运行 `npm ci --ignore-scripts`。两种安装脚本均支持 `.\install.cmd --no-pause`。
 
 ## 常用管理命令
 
@@ -49,13 +50,14 @@ Codex 从已注册的本地市场目录读取插件。可运行 `codex plugin ma
 
 | 操作 | 命令 |
 | --- | --- |
-| 一键构建、安装或更新 | `.\install.cmd` |
+| 安装或更新本地包或源码版 | `.\install.cmd` |
 | 查看本地市场名称和目录 | `codex plugin marketplace list` |
 | 查看本地用量工具市场中的插件 | `codex plugin list --marketplace usage-monitor-local` |
 | 安装或更新插件并显示版本和路径 | `codex plugin add "usage-monitor@usage-monitor-local" --json` |
 | 构建插件 | `npm run build` |
 | 构建并运行自动化测试 | `npm run check` |
 | 使用当前构建运行面板界面测试 | `npm run test:ui` |
+| 构建、测试并生成 Windows 安装包和校验文件 | `npm run package` |
 
 ## 在聊天中查询用量
 
@@ -143,9 +145,17 @@ Codex 从已注册的本地市场目录读取插件。可运行 `codex plugin ma
 
 ## 开发与扩展（仅源码目录）
 
+### 发布正式版
+
+1. 修改根目录 `package.json` 的 `version`，使用三段数字版本号。构建会同步插件清单、锁文件和本文标题。Codex 根据插件清单版本选择安装缓存目录。
+2. 在 Windows 上运行下方命令。检查 `artifacts/usage-monitor-v版本号.zip` 和对应的 `.zip.sha256`，在独立环境中试装。
+3. 将源码、同步后的版本文件和 `plugins/usage-monitor/` 中的构建结果一起同步到 GitHub 的 `main`。确认仓库已启用 Actions，允许发布任务写入仓库内容。
+4. 为该提交推送与版本一致的 Git 标签，例如版本 `1.2.3` 对应 `v1.2.3`。使用镜像时还需确认标签已同步至 GitHub。无需提前创建 Release。
+5. 在 [Actions](https://github.com/sharkyzh/codex-usage-monitor/actions/workflows/release.yml) 查看进度。标签触发构建、测试、Git 产物核对和面板测试，全部通过后才创建 GitHub Release，附带安装包、SHA-256 和自动生成的发布说明。
+
 ```powershell
 npm ci --ignore-scripts
-npm run check
+npm run package
 npm run test:ui
 ```
 

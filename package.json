@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && node build.mjs",
     "test": "vitest run",
     "check": "npm run build && npm test",
-    "test:ui": "node tests/panel.mjs"
+    "test:ui": "node tests/panel.mjs",
+    "package": "npm run check && node package.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "1.7.5",

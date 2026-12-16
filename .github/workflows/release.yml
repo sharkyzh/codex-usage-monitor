@@ -1,0 +1,62 @@
+name: 发布 Usage Monitor
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: 检查标签并安装锁定的依赖
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw "package.json" | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -cne "v$version") { throw "标签与 package.json 版本不一致" }
+          $lock = Get-Content -Raw "package-lock.json"
+          $lock.Replace("https://mirrors.tencent.com/npm/", "https://registry.npmjs.org/") |
+            Set-Content -NoNewline -Encoding utf8 "package-lock.json"
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: 构建、测试并生成安装包
+        run: npm run package
+      - name: 确认 Git 市场和安装包使用相同构建
+        run: git diff --exit-code --stat -- README.md plugins/usage-monitor
+      - name: 测试面板
+        run: npm run test:ui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: usage-monitor
+          path: |
+            artifacts/usage-monitor-*.zip
+            artifacts/usage-monitor-*.zip.sha256
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: usage-monitor
+      - name: 校验并创建 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          zip="usage-monitor-$GITHUB_REF_NAME.zip"
+          sha256sum --check "$zip.sha256"
+          gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" \
+            --verify-tag --title "Usage Monitor $GITHUB_REF_NAME" --generate-notes \
+            --notes "Windows 用户请下载 $zip，完整解压后双击 install.cmd。需要 Codex CLI 和 Node.js 22.16 或更高版本。"
