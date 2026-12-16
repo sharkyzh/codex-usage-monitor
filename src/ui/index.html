@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-palette="sea">
+<html lang="zh-CN" data-palette="sea" data-glass>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +7,31 @@
   <style>/*styles*/</style>
 </head>
 <body>
+  <svg class="waves" aria-hidden="true" viewBox="0 0 1440 900" preserveAspectRatio="none">
+    <defs>
+      <linearGradient id="tide" x2=".12" y2="1">
+        <stop stop-color="var(--water)" stop-opacity=".48"/>
+        <stop offset=".28" stop-color="var(--water)" stop-opacity=".19"/>
+        <stop offset="1" stop-color="var(--glow)" stop-opacity="0"/>
+      </linearGradient>
+      <linearGradient id="foam" x1="0" x2="1" y1=".2" y2=".6">
+        <stop stop-color="var(--glow)" stop-opacity=".35"/>
+        <stop offset=".38" stop-color="white" stop-opacity=".04"/>
+        <stop offset=".85" stop-color="var(--water)" stop-opacity=".36"/>
+        <stop offset="1" stop-color="var(--glow)" stop-opacity=".72"/>
+      </linearGradient>
+      <linearGradient id="crest" x1="0" x2="0" y2="1">
+        <stop stop-color="white" stop-opacity=".48"/>
+        <stop offset=".6" stop-color="var(--water)" stop-opacity=".18"/>
+        <stop offset="1" stop-color="var(--water)" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+    <path fill="url(#tide)" d="M-10 258 C432 865 990 165 1450 448V920H-10Z"/>
+    <path fill="url(#foam)" d="M-10 610 C510 218 895 1020 1450 116V920H-10Z"/>
+    <path fill="url(#crest)" stroke="white" stroke-opacity=".4" stroke-width="1" d="M-10 385C435 1020 970 180 1450 655V910H-10Z"/>
+    <path fill="url(#tide)" d="M-10 760 C472 380 735 1025 1450 448V920H-10Z"/>
+    <path fill="url(#crest)" d="M-10 640 C400 330 1150 1190 1450 360V920H-10Z"/>
+  </svg>
   <main>
     <header>
       <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10"/><path d="M8 20v-5m5 8V9m6 11v-8m5 5v-5"/></svg>
@@ -29,10 +54,14 @@
           <span class="swatch" aria-hidden="true"></span>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
         </button>
-        <div id="palettes" role="radiogroup" aria-label="配色主题" hidden>
-          <label data-palette="sea"><input type="radio" name="palette" value="sea" checked><span class="swatch"></span>晴海蓝</label>
-          <label data-palette="forest"><input type="radio" name="palette" value="forest"><span class="swatch"></span>松针绿</label>
-          <label data-palette="dusk"><input type="radio" name="palette" value="dusk"><span class="swatch"></span>暮光紫</label>
+        <div id="palettes" role="group" aria-label="配色与风格" hidden>
+          <div role="radiogroup" aria-label="配色主题">
+            <label data-palette="sea"><input type="radio" name="palette" value="sea" checked><span class="swatch"></span>晴海蓝</label>
+            <label data-palette="forest"><input type="radio" name="palette" value="forest"><span class="swatch"></span>松针绿</label>
+            <label data-palette="dusk"><input type="radio" name="palette" value="dusk"><span class="swatch"></span>暮光紫</label>
+          </div>
+          <div class="menu-sep"></div>
+          <button type="button" id="glass" role="switch" aria-checked="true">液态玻璃<span aria-hidden="true"></span></button>
         </div>
       </div>
       <button id="refresh" type="button" title="立即刷新" aria-label="立即刷新" hidden>

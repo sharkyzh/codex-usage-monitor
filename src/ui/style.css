@@ -16,6 +16,9 @@
   color:var(--ink);
 }
 [data-palette=sea]{
+  --water:#418ff6;
+  --glow:#4edfdc;
+  --light:#ffcf8b;
   --accent:light-dark(#2564cc,#7eb7ff);
   --fill:#2564cc;
   --canvas:light-dark(#f8fafd,#111b29);
@@ -30,6 +33,9 @@
   --horizon:light-dark(#fff6d5,#ffbd87);
 }
 [data-palette=forest]{
+  --water:#269976;
+  --glow:#9dcf68;
+  --light:#ffce78;
   --accent:light-dark(#237458,#73d5ad);
   --fill:#237458;
   --canvas:light-dark(#f7f9f6,#131f1d);
@@ -44,6 +50,9 @@
   --horizon:light-dark(#fff5d8,#ebc290);
 }
 [data-palette=dusk]{
+  --water:#8060e5;
+  --glow:#ed8dbd;
+  --light:#ffb583;
   --accent:light-dark(#7253bc,#b9a1ff);
   --fill:#7253bc;
   --canvas:light-dark(#faf9fc,#1b1928);
@@ -108,6 +117,12 @@ header:has(#accountWrap:not([hidden])) #themes{right:50%;transform:translateX(50
 #themes label{gap:9px;padding:8px 10px;font-size:13px}
 #themes svg{width:16px;height:16px}
 #palettes{width:158px}
+#palettes [role=radiogroup]{display:grid;gap:3px}
+#glass{display:flex;align-items:center;justify-content:space-between;padding:9px 12px;border:0;border-radius:8px;background:transparent;font-size:14px}
+#glass:hover{background:var(--wash)}
+#glass span{display:flex;width:30px;padding:3px;border-radius:10px;background:var(--muted)}
+#glass span::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--base)}
+#glass[aria-checked=true] span{justify-content:flex-end;background:var(--accent)}
 #accountMenu{width:min(248px,calc(100vw - 20px))}
 #accountMenuList{display:grid;gap:2px}
 #accountMenu button{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:var(--ink);font-size:13px;text-align:left}
@@ -358,7 +373,71 @@ dialog form h2{display:none}
   .spend{padding-block:10px}
   .spend dt{font-size:12px}
 }
+/* 液态玻璃只叠加材质，关闭后使用原有的经典样式。 */
+.waves{display:none;position:fixed;inset:0;z-index:-1;width:100%;height:100%;pointer-events:none;stroke:none}
+[data-glass] body{
+  isolation:isolate;
+  --edge:light-dark(#ffffff80,#ffffff2b) light-dark(#ffffff29,#ffffff0d)
+    transparent light-dark(#ffffff47,#ffffff19);
+  --line:color-mix(in srgb,var(--ink) 12%,transparent);
+  --shade:light-dark(color-mix(in srgb,var(--peak) 15%,transparent),#02091b45);
+  --film:linear-gradient(124deg,light-dark(#ffffffb0,#ffffff14),transparent 52%,light-dark(#ffffff52,#ffffff08)),color-mix(in srgb,var(--base) 48%,transparent);
+  --rim:0 2px 5px -3px var(--shade),0 12px 32px -10px var(--shade);
+  --muted:color-mix(in srgb,var(--ink) 81%,var(--canvas));
+  --radius:clamp(20px,3vw,30px);
+  background:
+    radial-gradient(ellipse 57% 70% at 95% 24%,color-mix(in srgb,var(--glow) 35%,transparent),transparent),
+    radial-gradient(ellipse 72% 68% at 2% 18%,color-mix(in srgb,var(--water) 36%,transparent),transparent),
+    radial-gradient(ellipse 72% 55% at 26% 96%,color-mix(in srgb,var(--light) 28%,transparent),transparent),
+    var(--canvas);
+  background-attachment:fixed;
+}
+[data-glass] .waves{display:block}
+[data-glass] header{z-index:3}
+[data-glass] :is(.overview,.quota,main>form,#theme,#palette,#refresh,#settings,#themes,#palettes,#accountMenu,dialog){
+  background:var(--film);border-color:var(--edge);box-shadow:var(--rim);
+  backdrop-filter:blur(22px) saturate(135%);
+}
+[data-glass] :is(#themes,#palettes,#accountMenu,dialog){
+  background-color:color-mix(in srgb,var(--base) 80%,transparent);
+  box-shadow:var(--rim),0 14px 36px var(--shade);
+}
+[data-glass] header :is(#theme,#palette,#refresh,#settings){
+  color:var(--ink);border-radius:16px;box-shadow:0 3px 10px -3px var(--shade);
+}
+[data-glass] header :is(#theme,#palette,#refresh,#settings):is(:hover,[aria-expanded=true]){
+  background-color:var(--base);color:var(--accent)
+}
+[data-glass] .landscape::after{
+  content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:linear-gradient(145deg,#fff2,transparent 48%);
+}
+[data-glass] .logo{filter:drop-shadow(0 3px 6px var(--shade))}
+[data-glass] #meter{height:7px;border-radius:10px}
+[data-glass] :is(#meter,.mini-meter) i{
+  --start:var(--item-gauge,var(--gauge));
+  background-image:linear-gradient(90deg,var(--start),color-mix(in srgb,var(--start) 52%,var(--meter-tint)));
+}
+[data-glass] .meter-pace,[data-glass] .pace-legend::before{
+  width:8px;height:5px;clip-path:polygon(50% 0,100% 100%,0 100%);background:var(--muted);
+}
+[data-glass] .meter-pace{top:calc(100% + 3px);bottom:auto;border-radius:0;box-shadow:none}
+[data-glass] .pace-legend::before{content:"";flex:none}
+[data-glass] .mini-meter{margin-bottom:7px}
+[data-glass] .mini-meter .meter-pace{top:calc(100% + 2px);width:6px;height:4px}
+@media(min-width:720px){
+  [data-glass] .metrics{background:var(--film);border-color:var(--edge);box-shadow:var(--rim);backdrop-filter:blur(22px) saturate(135%)}
+  [data-glass] .landscape{border-color:var(--edge);box-shadow:var(--rim)}
+}
+@media(max-width:719px){
+  [data-glass] .landscape{border-radius:var(--radius) var(--radius) 0 0}
+}
+@supports not (backdrop-filter:blur(1px)){
+  [data-glass] body{--film:var(--base)}
+  [data-glass] :is(#themes,#palettes,#accountMenu,dialog){background:var(--base)}
+}
 @media(prefers-reduced-motion:no-preference){
+  [data-glass] .meter-track i{transition:width .35s}
   button,select,.picker label{transition:background-color .15s,color .15s,opacity .15s}
   [data-switching],[data-switching] *{transition:none!important}
   #refresh:disabled svg{animation:spin 1.2s linear infinite}
@@ -367,6 +446,15 @@ dialog form h2{display:none}
   @keyframes pulse{50%{opacity:.45}}
 }
 @media(forced-colors:active){
+  [data-glass] body{--film:var(--base);--rim:none;background:var(--canvas)}
+  [data-glass] .waves,[data-glass] .landscape::after{display:none}
+  [data-glass] :is(#themes,#palettes,#accountMenu,dialog){background:Canvas}
+  [data-glass] .meter-track{background:Canvas;outline:1px solid CanvasText}
+  [data-glass] :is(#meter,.mini-meter) i{background:Highlight}
+  [data-glass] .meter-pace,[data-glass] .pace-legend::before{background:CanvasText;forced-color-adjust:none}
+  #glass span{background:CanvasText;forced-color-adjust:none}
+  #glass[aria-checked=true] span{background:Highlight}
+  #glass span::before{background:Canvas}
   .postcard{display:none}
   #meter i,.mini-meter i{background:Highlight;forced-color-adjust:none}
   .meter-pace{background:CanvasText;box-shadow:0 0 0 1.5px Canvas;forced-color-adjust:none}

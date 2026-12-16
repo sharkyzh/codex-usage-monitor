@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="zh-CN" data-palette="sea" data-glass>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>今日用量 · 液态玻璃预览</title>
+<style>
+/* 取自面板 1.1.9 的基础样式，按预览容器宽度切换布局。 */
+*{box-sizing:border-box}
+:root{
+  color-scheme:light dark;
+  --base:light-dark(white,color-mix(in srgb,var(--canvas) 95%,white));
+  --line:color-mix(in srgb,var(--ink) 11%,var(--base));
+  --safe:light-dark(#167450,#78daba);
+  --orange:light-dark(#8f5d00,#f5bc4c);
+  --red:light-dark(#b8253a,#ff7b89);
+  --gauge:var(--accent);
+  --wash:color-mix(in srgb,var(--accent) 8%,var(--base));
+  font:14px/1.5 "Segoe UI Variable Text","Microsoft YaHei UI",sans-serif;
+  font-variant-numeric:tabular-nums;
+  color:var(--ink);
+}
+[data-palette=sea]{
+  --accent:light-dark(#2564cc,#7eb7ff);
+  --canvas:light-dark(#f8fafd,#111b29);
+  --ink:light-dark(#152842,#edf4ff);
+  --muted:light-dark(#52647c,#a5bad3);
+  --sky:#74b5ee;
+  --peak:#154484;
+  --sun:#ff9957;
+  --mist:light-dark(#e4f2ff,#152f53);
+  --zenith:light-dark(#8dcdff,#14365b);
+  --haze:light-dark(#dbefff,#507faa);
+  --horizon:light-dark(#fff6d5,#ffbd87);
+}
+[data-palette=forest]{
+  --accent:light-dark(#237458,#73d5ad);
+  --canvas:light-dark(#f7f9f6,#131f1d);
+  --ink:light-dark(#1c312c,#e7f6ed);
+  --muted:light-dark(#53695e,#a4beb2);
+  --sky:#93b69c;
+  --peak:#184f42;
+  --sun:#ffbd60;
+  --mist:light-dark(#f2f4df,#193530);
+  --zenith:light-dark(#c3dccc,#123833);
+  --haze:light-dark(#f9edc6,#427068);
+  --horizon:light-dark(#fff5d8,#ebc290);
+}
+[data-palette=dusk]{
+  --accent:light-dark(#7253bc,#b9a1ff);
+  --canvas:light-dark(#faf9fc,#1b1928);
+  --ink:light-dark(#29243b,#f3eeff);
+  --muted:light-dark(#665e79,#bcb4d3);
+  --sky:#af9ced;
+  --peak:#46387d;
+  --sun:#ffad87;
+  --mist:#262553;
+  --zenith:light-dark(#282760,#181734);
+  --haze:light-dark(#8060b2,#503b82);
+  --horizon:light-dark(#ffb08c,#f08c82);
+  --starlight:#fff1c6;
+  --spend-ink:#f8f8ff;
+}
+
+[hidden]{display:none!important}
+body,h1,h2,dl,dd,p{margin:0}
+body{background:var(--canvas)}
+main{--pad:clamp(16px,4cqw,36px);--radius:clamp(14px,2.5cqw,22px);padding:clamp(14px,3cqw,22px)}
+header,.line{display:flex;align-items:center;gap:8px}
+h1{font-size:clamp(16px,3cqw,23px);font-weight:650;white-space:nowrap}
+h2{font-size:1.15em;font-weight:600}
+svg{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;width:18px;height:18px}
+.logo{width:1.9em;height:1.9em;stroke:none;fill:var(--accent)}
+.logo path{stroke:var(--base);stroke-width:3;stroke-linecap:round}
+button,select,input{font:inherit;color:inherit;background:var(--base);border:1px solid var(--line);border-radius:10px;padding:9px 12px;max-width:100%;min-width:0}
+select option{background:var(--base);color:var(--ink)}
+button,select{cursor:pointer}
+button:hover,select:enabled:hover,.picker label:hover{background:var(--wash)}
+:focus-visible,.picker label:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+header{position:relative;margin-bottom:clamp(14px,3cqw,24px)}
+header>button,#palette,#settings{display:flex;align-items:center;justify-content:center;height:36px;min-width:36px;padding:0;color:var(--muted);background:transparent;border-color:transparent}
+header>button:hover,header>button:active,#palette:hover,#palette:active,#settings:hover,#settings:active,#palette[aria-expanded=true],#settings[aria-expanded=true],main:has(dialog[open]) #settings{color:var(--accent);background:var(--wash)}
+#badge{display:flex;align-items:center;gap:6px;margin-right:auto;font-size:12px;color:var(--muted);white-space:nowrap}
+#badge::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--safe)}
+#theme{display:flex;align-items:center;justify-content:center;gap:5px;width:82px;height:32px;padding:0;font-size:13px;white-space:nowrap}
+#theme:hover,#theme[aria-expanded=true]{background:var(--wash);color:var(--accent)}
+#theme svg{width:16px;height:16px}
+#theme .theme-chev{width:13px;height:13px}
+#theme[aria-expanded=true] .theme-chev{transform:rotate(180deg)}
+#palette{gap:3px;padding:0 7px}
+#palette svg{width:14px;height:14px}
+#palette[aria-expanded=true] svg{transform:rotate(180deg)}
+.swatch{display:block;width:25px;height:16px;border-radius:6px;background:linear-gradient(115deg,var(--sky) 38%,var(--peak) 39% 68%,var(--sun) 69%);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 16%,transparent)}
+#palettes,#themes{position:absolute;z-index:2;top:calc(100% + 6px);right:0;display:grid;gap:3px;max-height:70vh;overflow:auto;padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--base);box-shadow:0 8px 32px light-dark(#08182424,#00000080)}
+.picker{position:relative;flex:none}
+#themes{width:140px;right:50%;transform:translateX(50%)}
+#themes label{gap:9px;padding:8px 10px;font-size:13px}
+#themes svg{width:16px;height:16px}
+#palettes{width:158px}
+.picker label{display:flex;align-items:center;gap:10px;position:relative;padding:9px 12px;border-radius:8px;cursor:pointer;font-size:14px}
+.picker input{position:absolute;opacity:0;width:1px;height:1px;padding:0;margin:0}
+.picker label:has(:checked){background:var(--wash);color:var(--accent);font-weight:650}
+.picker label:has(:checked)::after{content:"";margin-left:auto;width:5px;height:10px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+
+.overview,.quota,dialog{background:var(--base);border:1px solid var(--line);border-radius:var(--radius)}
+.overview{overflow:hidden}
+.landscape{position:relative;isolation:isolate;container-type:inline-size;overflow:hidden;background:linear-gradient(90deg,var(--mist) 15%,var(--zenith) 68%)}
+.postcard{
+  position:absolute;z-index:-1;bottom:0;right:0;width:100%;height:100%;max-height:60cqw;
+  stroke:none;stroke-width:1;stroke-linejoin:miter;
+  mask-image:linear-gradient(90deg,transparent 14%,#0002 29%,#000 65%),linear-gradient(transparent,#000 14%);
+  mask-composite:intersect;
+}
+.postcard :is(.sea,.forest,.dusk),[data-palette=dusk] .morning{display:none}
+[data-palette=sea] .sea,[data-palette=forest] .forest,[data-palette=dusk] .dusk{display:inline}
+.spend{position:relative;z-index:1;display:flex;flex-direction:column;justify-content:center;min-height:clamp(96px,33cqw,220px);padding:14px var(--pad) 16px var(--pad);max-width:100%;color:var(--spend-ink,var(--ink))}
+.spend dt{display:flex;align-items:center;gap:4px;white-space:nowrap;font-size:clamp(13px,2cqw,16px);font-weight:600}
+.spend dt span{font-size:.92em;font-weight:400;opacity:.83}
+#privacy{display:grid;place-items:center;flex:none;width:28px;height:28px;padding:0;background:transparent;border:0;border-radius:8px;color:inherit}
+#privacy{border-radius:50%;opacity:.82}
+#privacy:hover,#privacy:focus-visible{opacity:1;background:color-mix(in srgb,currentColor 12%,transparent);outline-color:currentColor}
+#privacy[aria-pressed=false] .slash{display:none}
+dd{font-family:"Segoe UI Variable Display","Segoe UI",sans-serif;font-weight:600;letter-spacing:-.035em;line-height:1.2;overflow-wrap:anywhere}
+#cost{display:block;width:fit-content;font-size:clamp(27px,10.5cqw,52px);letter-spacing:-.05em;margin-top:4px}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:clamp(18px,3.4cqw,32px) 0}
+.metrics>div{position:relative;padding-inline:var(--pad)}
+.metrics>div+div{border-left:1px solid var(--line)}
+.metrics dt{display:flex;align-items:center;gap:7px;font-size:clamp(12px,2cqw,14px);color:var(--muted);white-space:nowrap}
+.metrics svg{width:1.2em;height:1.2em;color:var(--accent)}
+.metrics dd{font-size:clamp(18px,4.7cqw,32px);margin-top:7px}
+
+.quota{margin-top:clamp(12px,2cqw,20px);padding:var(--pad);padding-block:clamp(16px,3.2cqw,28px)}
+.line{justify-content:space-between;flex-wrap:wrap;gap:6px}
+.quota-head{flex-wrap:nowrap;gap:8px}
+#groups{flex:0 1 auto;min-width:0;field-sizing:content;border:0;background-color:transparent;padding:5px 8px;margin-left:-8px;font-weight:600;text-overflow:ellipsis}
+#groups:enabled:hover{background-color:var(--wash)}
+#quotaLabel{flex:none;max-width:100%;font-size:.92em;font-weight:550;color:var(--muted)}
+#groups:not([hidden])+#quotaLabel{color:var(--gauge);background:color-mix(in srgb,var(--gauge) 9%,transparent);border-radius:8px;padding:3px 8px}
+.balance{margin-top:12px;align-items:baseline}
+#balanceLabel,#ratio{color:var(--gauge);font-weight:600}
+#left{font:600 clamp(22px,4.7cqw,32px)/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.035em;overflow-wrap:anywhere}
+#meter{position:relative}
+.meter-track{display:block;width:100%;height:100%;border-radius:inherit;overflow:hidden;background:var(--line)}
+#meter{height:8px;margin:12px 0;border-radius:3px}
+#meter i{display:block;height:100%;width:var(--percent);background:var(--gauge);border-radius:inherit}
+.meter-pace{position:absolute;top:-3px;bottom:-3px;left:clamp(1px,var(--elapsed,0%),calc(100% - 1px));width:2px;transform:translateX(-50%);border-radius:2px;background:light-dark(color-mix(in srgb,var(--ink) 74%,var(--base)),color-mix(in srgb,var(--ink) 88%,var(--base)));box-shadow:0 0 0 1.5px var(--base);pointer-events:none}
+.note,footer{color:var(--muted);font-size:clamp(12px,1.75cqw,14px)}
+.pace-row{border-top:1px solid var(--line);margin-top:10px;padding-top:10px;font-size:clamp(11.5px,1.55cqw,13px);gap:4px 10px}
+.forecast{font-weight:550}
+.forecast[data-tone=safe]{color:var(--safe)}
+.forecast[data-tone=orange]{color:var(--orange)}
+.forecast[data-tone=red]{color:var(--red)}
+@container (min-width:720px){
+  main{padding:0 clamp(24px,3cqw,40px);font-size:16px}
+  header{gap:12px}
+  #badge{font-size:14px}
+  header>button,#palette,#settings{height:40px;min-width:40px;background:var(--base);border-color:var(--line)}
+  #theme{height:40px;width:86px}
+  #palette{padding:0 12px;gap:6px}
+  #stats{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(16px,1.8cqw,24px)}
+  .overview{display:contents}
+  .landscape,.metrics{border:1px solid var(--line);border-radius:var(--radius)}
+  .landscape,.metrics,.quota{box-shadow:0 4px 16px light-dark(color-mix(in srgb,var(--ink) 5%,transparent),#0000004d)}
+  .landscape{display:flex;align-items:center;min-height:clamp(198px,20cqw,234px)}
+  .spend{padding-left:clamp(20px,6cqw,36px);min-height:0}
+  .spend dt{font-size:clamp(14px,4cqw,16px)}
+  #cost{font-size:clamp(40px,5.8vw,60px);margin-top:6px}
+  .quota{grid-column:2;grid-row:1;display:flex;flex-direction:column;justify-content:center;margin:0;padding:clamp(18px,2cqw,28px)}
+  .balance{margin-top:16px}
+  #meter{height:10px;margin:16px 0}
+  .metrics,footer{grid-column:1/-1}
+  .metrics{background:var(--base)}
+  footer{padding:0 6px;font-size:13px}
+}
+@container (max-width:480px){
+  header{gap:4px}
+}
+@container (max-width:440px){
+  h1{margin-right:4px}
+  #palette svg{display:none}
+  .metrics>div{padding-inline:clamp(8px,2.8cqw,14px)}
+  .metrics dt{gap:4px}
+}
+@container (max-width:419px){
+  #badge{font-size:0;gap:0}
+}
+@container (max-width:374px){
+  .cachePrefix{display:none}
+  .logo{display:none}
+  header{gap:2px}
+}
+@container (max-width:359px){
+  main{padding:10px}
+  .metrics dd{font-size:clamp(15px,5.35cqw,18px)}
+  .metrics>div{padding-inline:8px}
+  .spend{padding-inline:13px}
+  .quota{padding:13px;font-size:13px}
+  #left{font-size:21px}
+}
+@container (max-width:335px){
+  #theme{width:46px;gap:3px}
+  #themeLabel{display:none}
+}
+@container (max-width:300px){
+  h1{font-size:14px}
+  #badge::before{width:5px;height:5px}
+  .metrics svg{display:none}
+  header>button,#palette,#settings{min-width:32px;padding:0}
+  #palette{padding:0}
+  #privacy{width:24px;height:24px}
+  #privacy svg{width:15px;height:15px}
+  .spend{padding-block:10px}
+  .spend dt{font-size:12px}
+}
+
+/* 预览尺寸与风格对照 */
+body{min-height:100svh;display:flex;flex-direction:column;padding:clamp(22px,6vh,68px) 0;isolation:isolate}
+.preview{container-type:inline-size;width:min(100%,1120px);margin:auto auto 0}
+header{z-index:3}
+#settings span{display:none}
+footer{text-align:center;margin-top:16px}
+dialog{padding:24px;width:min(360px,90vw);color:var(--ink);border-radius:22px}
+dialog::backdrop{background:#07162d4d;backdrop-filter:blur(4px)}
+dialog p{margin-top:12px;color:var(--muted)}
+dialog button{display:grid;place-items:center;width:32px;height:32px;padding:0}
+@container (min-width:720px){
+  #settings{padding:0 14px;gap:8px;font-size:14px;color:var(--ink)}
+  #settings span{display:inline}
+  footer{margin:0}
+}
+.dock{display:flex;align-items:center;gap:8px;margin:clamp(24px,7vh,88px) auto auto;padding:6px;border:1px solid var(--line);background:var(--base);border-radius:28px;box-shadow:0 6px 18px #07162d12}
+.dock button{display:flex;align-items:center;justify-content:center;gap:7px;padding:8px 16px;font-size:14px;font-weight:550;border:none;background:transparent;border-radius:24px;color:var(--muted)}
+.dock button:hover{color:var(--ink);background:var(--wash)}
+.dock button[aria-pressed=true]{background:var(--ink);color:var(--canvas);box-shadow:0 2px 6px #07162d24}
+.dock i{width:1px;height:20px;background:var(--line)}
+@media(min-width:720px){
+  .preview.compact{max-width:375px}
+}
+@media(max-width:719px){
+  body{padding:8px 0 24px}
+  .preview{margin-top:0}
+  .dock{margin-top:22px}
+  .dock i,.dock #compact{display:none}
+}
+
+/* 从插画取色，让背景的波纹透过玻璃。 */
+:root[data-palette=sea]{--water:#418ff6;--glow:#4edfdc;--light:#ffcf8b}
+:root[data-palette=forest]{--water:#269976;--glow:#9dcf68;--light:#ffce78}
+:root[data-palette=dusk]{--water:#8060e5;--glow:#ed8dbd;--light:#ffb583}
+.waves{display:none;position:fixed;inset:0;z-index:-1;width:100%;height:100%;pointer-events:none;stroke:none}
+[data-glass] body{
+  /* 高光集中在顶边和左侧，底部由投影分隔。 */
+  --edge:light-dark(#ffffff80,#ffffff2b) light-dark(#ffffff29,#ffffff0d)
+    transparent light-dark(#ffffff47,#ffffff19);
+  --line:color-mix(in srgb,var(--ink) 12%,transparent);
+  --shade:light-dark(color-mix(in srgb,var(--peak) 15%,transparent),#02091b45);
+  --film:linear-gradient(124deg,light-dark(#ffffffb0,#ffffff14),transparent 52%,light-dark(#ffffff52,#ffffff08)),color-mix(in srgb,var(--base) 48%,transparent);
+  --rim:0 2px 5px -3px var(--shade),0 12px 32px -10px var(--shade);
+  --muted:color-mix(in srgb,var(--ink) 81%,var(--canvas));
+  background:
+    radial-gradient(ellipse 57% 70% at 95% 24%,color-mix(in srgb,var(--glow) 35%,transparent),transparent),
+    radial-gradient(ellipse 72% 68% at 2% 18%,color-mix(in srgb,var(--water) 36%,transparent),transparent),
+    radial-gradient(ellipse 72% 55% at 26% 96%,color-mix(in srgb,var(--light) 28%,transparent),transparent),
+    var(--canvas);
+}
+[data-glass] .waves{display:block}
+[data-glass] :is(.overview,.quota,.dock,header button,#themes,#palettes,dialog){
+  background:var(--film);border-color:var(--edge);box-shadow:var(--rim);
+  backdrop-filter:blur(22px) saturate(135%);
+}
+[data-glass] :is(#themes,#palettes,dialog){
+  background-color:color-mix(in srgb,var(--base) 80%,transparent);
+  box-shadow:var(--rim),0 14px 36px var(--shade);
+}
+[data-glass] header :is(button,#theme,#palette,#settings){
+  color:var(--ink);border-radius:16px;box-shadow:0 3px 10px -3px var(--shade);
+}
+[data-glass] header :is(button,#theme,#palette,#settings):is(:hover,[aria-expanded=true]){
+  background-color:var(--base);color:var(--accent)
+}
+[data-glass] main{--radius:clamp(20px,3cqw,30px)}
+[data-glass] .landscape::after{
+  content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:linear-gradient(145deg,#fff2,transparent 48%);
+}
+[data-glass] .logo{filter:drop-shadow(0 3px 6px var(--shade))}
+[data-glass] #meter{height:7px;border-radius:10px}
+[data-glass] .meter-track{background:color-mix(in srgb,var(--ink) 12%,transparent)}
+[data-glass] #meter i{
+  background:linear-gradient(90deg,var(--gauge),color-mix(in srgb,var(--gauge) 52%,var(--meter-tint)));
+}
+[data-glass] .meter-pace,[data-glass] .pace-label::before{
+  width:8px;height:5px;clip-path:polygon(50% 0,100% 100%,0 100%);background:var(--muted);
+}
+[data-glass] .meter-pace{top:calc(100% + 3px);bottom:auto;border-radius:0;box-shadow:none}
+[data-glass] .pace-label::before{content:"";display:inline-block;margin-right:5px;vertical-align:middle}
+@container (min-width:720px){
+  [data-glass] .metrics{background:var(--film);border-color:var(--edge);box-shadow:var(--rim);backdrop-filter:blur(22px) saturate(135%)}
+  [data-glass] .landscape{border-color:var(--edge);box-shadow:var(--rim)}
+}
+@container (max-width:719px){
+  [data-glass] .landscape{border-radius:var(--radius) var(--radius) 0 0}
+}
+@media(prefers-reduced-motion:no-preference){
+  button{transition:transform .15s}
+  button:active{transform:scale(.96)}
+  #meter i{transition:width .35s}
+}
+@supports not (backdrop-filter:blur(1px)){
+  [data-glass] body{--film:var(--base)}
+}
+/* 对比页始终展示选定的材质，系统强制色彩优先。 */
+@media(forced-colors:active){
+  [data-glass] body{--film:var(--base);--rim:none;background:var(--canvas)}
+  [data-glass] .waves,[data-glass] .landscape::after{display:none}
+  [data-glass] :is(#themes,#palettes,dialog){background:var(--base)}
+  .postcard{display:none}
+  #meter i,[data-glass] #meter i{background:Highlight;forced-color-adjust:none}
+  .meter-pace,[data-glass] .meter-pace,[data-glass] .pace-label::before{background:CanvasText;forced-color-adjust:none}
+  [data-glass] .meter-track{background:Canvas;outline:1px solid CanvasText}
+  .dock button[aria-pressed=true]{outline:2px solid Highlight}
+}
+</style>
+</head>
+<body>
+<svg class="waves" aria-hidden="true" viewBox="0 0 1440 900" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="tide" x2=".12" y2="1">
+      <stop stop-color="var(--water)" stop-opacity=".48"/>
+      <stop offset=".28" stop-color="var(--water)" stop-opacity=".19"/>
+      <stop offset="1" stop-color="var(--glow)" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="foam" x1="0" x2="1" y1=".2" y2=".6">
+      <stop stop-color="var(--glow)" stop-opacity=".35"/>
+      <stop offset=".38" stop-color="white" stop-opacity=".04"/>
+      <stop offset=".85" stop-color="var(--water)" stop-opacity=".36"/>
+      <stop offset="1" stop-color="var(--glow)" stop-opacity=".72"/>
+    </linearGradient>
+    <linearGradient id="crest" x1="0" x2="0" y2="1">
+      <stop stop-color="white" stop-opacity=".48"/>
+      <stop offset=".6" stop-color="var(--water)" stop-opacity=".18"/>
+      <stop offset="1" stop-color="var(--water)" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#tide)" d="M-10 258 C432 865 990 165 1450 448V920H-10Z"/>
+  <path fill="url(#foam)" d="M-10 610 C510 218 895 1020 1450 116V920H-10Z"/>
+  <path fill="url(#crest)" stroke="white" stroke-opacity=".4" stroke-width="1" d="M-10 385C435 1020 970 180 1450 655V910H-10Z"/>
+  <path fill="url(#tide)" d="M-10 760 C472 380 735 1025 1450 448V920H-10Z"/>
+  <path fill="url(#crest)" d="M-10 640 C400 330 1150 1190 1450 360V920H-10Z"/>
+</svg>
+<div class="preview">
+  <main>
+    <header>
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10"/><path d="M8 20v-5m5 8V9m6 11v-8m5 5v-5"/></svg>
+      <h1>今日用量</h1>
+      <span id="badge" role="status">本地预览</span>
+      <div class="picker">
+        <button id="theme" type="button" aria-label="明暗模式" aria-expanded="false" aria-controls="themes">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><use id="themeIcon" href="#theme-auto"/></svg>
+          <span id="themeLabel">跟随</span>
+          <svg class="theme-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+        </button>
+        <div id="themes" role="radiogroup" aria-label="明暗模式" hidden>
+          <label><input type="radio" name="theme" value="auto" checked><svg viewBox="0 0 24 24" aria-hidden="true"><g id="theme-auto"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M12 17v4m-4 0h8"/></g></svg>跟随软件</label>
+          <label><input type="radio" name="theme" value="light"><svg viewBox="0 0 24 24" aria-hidden="true"><g id="theme-light"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g></svg>浅色</label>
+          <label><input type="radio" name="theme" value="dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="theme-dark" d="M20.5 14.5A9 9 0 0 1 9.5 3.4a9 9 0 1 0 11 11.1Z"/></svg>深色</label>
+        </div>
+      </div>
+      <div class="picker">
+        <button id="palette" type="button" aria-label="配色主题" title="配色主题" aria-expanded="false" aria-controls="palettes">
+          <span class="swatch" aria-hidden="true"></span>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+        </button>
+        <div id="palettes" role="radiogroup" aria-label="配色主题" hidden>
+          <label data-palette="sea"><input type="radio" name="palette" value="sea" checked><span class="swatch"></span>晴海蓝</label>
+          <label data-palette="forest"><input type="radio" name="palette" value="forest"><span class="swatch"></span>松针绿</label>
+          <label data-palette="dusk"><input type="radio" name="palette" value="dusk"><span class="swatch"></span>暮光紫</label>
+        </div>
+      </div>
+      <button id="refresh" type="button" title="切换用量示例" aria-label="切换用量示例">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8.2 8.2 0 0 0-14.5-3L3 10m0-6v6h6M4 14a8.2 8.2 0 0 0 14.5 3l2.5-3m0 6v-6h-6"/></svg>
+      </button>
+      <button id="settings" type="button" aria-label="查看示例账号" title="查看示例账号" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7.5" r="4.5"/><path d="M3.5 21a8.5 8.5 0 0 1 17 0"/></svg>
+        <span>demo</span>
+      </button>
+    </header>
+    <section id="stats">
+      <div class="overview">
+        <div class="landscape">
+          <svg class="postcard" viewBox="0 -80 350 210" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+            <defs>
+              <linearGradient id="horizon" gradientUnits="userSpaceOnUse" x2="0" y1="0" y2="88">
+                <stop stop-color="var(--zenith)"/><stop offset=".68" stop-color="var(--haze)"/><stop offset="1" stop-color="var(--horizon)"/>
+              </linearGradient>
+              <g id="stars">
+                <path d="M165 16h1v1h-1zm19 29h1v1h-1zm8-37h1v1h-1zm12 41h1v1h-1zm15-35h1v1h-1zm9 43h1v1h-1zm17-49h1v1h-1zm16 45h1v1h-1zm9-40h1v1h-1zm21 9h1v1h-1zm12 23h1v1h-1zm11-39h1v1h-1zm9 28h1v1h-1zm10-23h1v1h-1zm10 31h1v1h-1z"/>
+                <path d="M197 23l.8 3 3 .8-3 .8-.8 3-.8-3-3-.8 3-.8zm113 7 1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/>
+              </g>
+              <path id="pine" d="M0-100-8-71-4-73-12-56-7-59-16-39-9-43-20-23-13-25-23-7-2-12-2 0H2V-12L21-7 12-26 20-23 9-44 16-39 7-60 12-56 4-74 8-71Z"/>
+              <g id="wood">
+                <use href="#pine" transform="scale(.72)"/><use href="#pine" x="19"/>
+                <use href="#pine" transform="translate(36) scale(.62)"/><use href="#pine" transform="translate(53) scale(.86)"/>
+              </g>
+            </defs>
+            <path fill="url(#horizon)" d="M0-80h350v210H0z"/>
+            <g fill="var(--starlight,light-dark(transparent,#fff1c6))">
+              <use href="#stars"/><use href="#stars" transform="translate(-24 -60)"/>
+              <use href="#stars" transform="translate(90 -22) scale(.75)"/>
+              <path transform="translate(235 36)" d="M3-14A14.5 14.5 0 1 0 14 7 13.8 13.8 0 0 1 3-14"/>
+            </g>
+            <g class="morning">
+              <circle cx="236" cy="51" r="24" fill="light-dark(var(--sun),transparent)"/>
+              <path fill="light-dark(#ffffff9e,transparent)" d="M100 54q35-1 44-4t20-1q9-9 23-3t12 5l39 3ZM266 27l30-3q13-8 22-2 14-7 26 0l32 5ZM166 68l56-4 29 4Z"/>
+              <path stroke="light-dark(var(--peak),transparent)" stroke-width="1.25" d="M172 34q6-2 9 3 0-6 8-6m3-9q4-1 6 2 2-4 6-4m-2 24q4-1 7 3 1-5 6-5"/>
+            </g>
+            <g class="sea">
+              <path fill="light-dark(#8abbdf,#305782)" d="M0 86 116 82 158 74 170 76 191 71 222 78 244 81 280 72 318 65 350 54V100H0Z"/>
+              <path fill="light-dark(#63b8e8,#275885)" d="M0 84H350V130H0Z"/>
+              <path stroke="#e3f9ff99" d="M96 88h35m8 3h21m-43 6h39m7-11h34m-26 6h45m-26 3h12m25-7h32m-50 11h23m-84 3h39m-25 6h62m-43 5h18m-62 4h44m7 4h23m-45 4h27m9 2h14"/>
+              <path stroke="#fff6c5c0" d="M225 85h25m-22 6h12m-21 3h27m-18 10h8m-25 7h15m-14 7h14"/>
+              <path fill="#3073ac" d="M350 60 336 63 324 69 313 71 301 81 263 87H350Z"/>
+              <g transform="translate(280 24)">
+                <path d="M0-4V5" stroke="#17355a" stroke-width="1.3"/>
+                <path fill="#163259" d="M-7 10-6 5 0 1 6 5 7 10V18H-7Z"/>
+                <path fill="#ffdb8a" d="M-4 9H4V15H-4Z"/>
+                <path fill="#fff9e4" d="M-6 19H6L10 65H-10Z"/>
+                <path fill="#ef6240" d="M-7 30H7L8 41H-8ZM-9 52H9L10 64H-10Z"/>
+                <path fill="#1c3a6a4f" d="M2 19H6L10 65H3Z"/>
+                <path d="M-10 19H10M-9 18V14H9V18M0 23v4m0 17v5" stroke="#163259" stroke-width="1.7"/>
+                <path fill="#fff5da" d="M10 56 18 48 36 53V65H10Z"/>
+                <path fill="#d95338" d="M8 55 17 47H34L40 55Z"/>
+                <path fill="#19375c" d="M14 58H18V65H14ZM27 58H30V61H27Z"/>
+              </g>
+              <path fill="light-dark(#194783,#112445)" d="M350 78 331 79 324 84 279 84 257 88 248 96 241 99 249 101 234 106 218 111 274 113 231 120 222 125 190 130H350Z"/>
+              <path fill="#376fa4" d="M276 85 259 90 253 97 272 91 252 104 282 98 306 88 291 90 301 85ZM245 109 271 103 258 110Z"/>
+              <path fill="#102f5c" d="M350 91 330 90 311 98 298 99 268 123 247 130H350Z"/>
+              <path fill="#ffbb64" d="M350 79 323 82 266 85 255 89 276 87 286 89 308 85 350 83Z"/>
+              <path fill="#e6faff" d="M183 114 225 112 261 114 220 115ZM215 123l37-6-14 4Z"/>
+            </g>
+            <g class="forest">
+              <path fill="light-dark(#aabda0,#40625c)" d="M0 83 136 68 188 58 206 63 226 72 275 48 296 45 350 19V130H0Z"/>
+              <g fill="light-dark(#749c84,#2e564f)">
+                <path d="M0 100 138 87 180 74 230 82 270 66 350 48V130H0Z"/>
+                <use href="#wood" transform="translate(182 85) scale(.18)"/><use href="#wood" transform="translate(195 86) scale(.14)"/>
+                <use href="#wood" transform="translate(210 84) scale(.2)"/>
+              </g>
+              <path fill="light-dark(#fff7cfaf,#94b7a459)" d="M90 99Q180 68 256 84L310 90 199 89 248 93 100 106Z"/>
+              <g fill="#376e5a">
+                <use href="#wood" transform="translate(221 102) scale(.32)"/><use href="#wood" transform="translate(242 98) scale(.35)"/>
+                <use href="#wood" transform="translate(268 91) scale(.36)"/><use href="#wood" transform="translate(287 87) scale(.4)"/>
+                <path d="M114 130 202 104 310 76 350 67V130Z"/>
+              </g>
+              <path fill="light-dark(#b9c978,#42664d)" d="M66 130Q217 91 272 92T350 77V130Z"/>
+              <path stroke="#fff8dc99" stroke-width="2.5" d="M277 74c-14-7 10-10-11-18q-9-3-8-9"/>
+              <path fill="#a64122" d="M247 85 259 73 289 75 295 96 247 96Z"/>
+              <path fill="#e77a3c" d="M246 84 258 70 271 84V97H246Z"/>
+              <path fill="#243e34" d="M243 86 258 68H287L301 86H269L258 73 247 86ZM274 78V66H279V78ZM256 87H261V97H256Z"/>
+              <path fill="#fff6bf" d="M249 87H253V92H249ZM276 88H282V92H276ZM286 88H292V92H286Z"/>
+              <path fill="#ffefb5" d="M259 96Q221 103 245 106T232 130H203Q267 110 234 108T259 96Z"/>
+              <use href="#wood" fill="#245945" transform="translate(201 108) scale(.42)"/>
+              <use href="#wood" fill="#245945" transform="translate(307 102) scale(.78)"/>
+              <path fill="#17483d" d="M350 88Q272 117 240 130H350ZM92 130 172 111 205 112 226 118 149 130Z"/>
+              <use href="#wood" fill="#123c35" transform="translate(295 133) scale(.61)"/>
+              <use href="#pine" fill="#123c35" transform="translate(344 132) scale(.98)"/>
+              <use href="#wood" fill="#245945" transform="translate(173 134) scale(.27)"/>
+            </g>
+            <g class="dusk">
+              <path fill="#ffcbac91" d="M154 71 231 67 258 70 206 71ZM248 61 337 56 350 61Z"/>
+              <path fill="#8664a7" d="M0 99 141 86 192 71 225 84 239 78 282 90 322 68 350 56V130H0Z"/>
+              <path fill="#58468b" d="M97 130 166 87 222 99 258 83 305 95 350 67V130Z"/>
+              <path fill="#342d68" d="M103 130 196 100 239 107 291 83 350 74V130Z"/>
+              <g transform="translate(289 64)">
+                <path fill="#211c45" d="M-17 9A17 17 0 0 1 17 9V23H-17Z"/>
+                <path fill="#cca2db" d="M-17 8A17 17 0 0 1 0-8Q-10-4-10 8Z"/>
+                <path fill="#191935" d="M-9 2-23-11-19-15-6-2ZM-27-12-20-19-17-16-24-9ZM-21 8H21V11H-21Z"/>
+                <path fill="#ffce8c" d="M-14 14H-9V18H-14ZM-6 14H-1V18H-6ZM2 14H7V18H2Z"/>
+              </g>
+              <path fill="#201b45" d="M137 130Q206 122 250 94T350 89V130Z"/>
+              <use href="#wood" fill="#201b45" transform="translate(311 94) scale(.44)"/>
+              <use href="#wood" fill="#201b45" transform="translate(226 116) scale(.18)"/>
+              <path fill="#13132e" d="M207 130 292 111 350 99V130Z"/>
+              <use href="#wood" fill="#13132e" transform="translate(281 135) scale(.36)"/>
+              <use href="#wood" fill="#13132e" transform="translate(315 132) scale(.58)"/>
+              <path stroke="#f9e3e6" d="m193 40 26-18" opacity=".65"/>
+            </g>
+          </svg>
+          <dl class="spend">
+            <dt>今日消费 <span>· 全部分组</span>
+              <button id="privacy" type="button" aria-label="隐藏金额" aria-pressed="false" title="隐藏金额">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/></svg>
+              </button>
+            </dt>
+            <dd><span id="cost">--</span></dd>
+          </dl>
+        </div>
+        <dl class="metrics">
+          <div class="metric-tokens"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>Token 用量</dt><dd><span id="tokens">12.86M</span></dd></div>
+          <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg>请求次数</dt><dd><span id="requests">1,286</span></dd></div>
+          <div><dt title="Token 缓存率"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"/></svg><span><span class="cachePrefix">Token </span>缓存率</span></dt><dd><span id="cache">86.5%</span><small id="rateState"></small></dd></div>
+        </dl>
+      </div>
+      <div class="quota" aria-label="分组额度" role="group">
+        <div class="line quota-head">
+          <select id="groups" aria-label="分组额度">
+            <option value="50">模拟分组 Pro</option>
+            <option value="100">模拟分组 Max</option>
+          </select>
+          <span id="quotaLabel">日额度</span>
+        </div>
+        <div id="quotaValues">
+          <div class="line balance">
+            <span><span id="balanceLabel">剩余</span> <strong id="left"></strong></span>
+            <span id="ratio"></span>
+          </div>
+          <div id="meter" role="meter" aria-label="额度使用率" aria-valuemin="0" aria-valuemax="100"><span class="meter-track"><i></i></span><span id="meterPace" class="meter-pace" style="--elapsed:43.9%"></span></div>
+          <div class="line note"><span id="spent"></span><span id="reset">13小时28分后重置</span></div>
+          <div id="paceRow" class="line note pace-row">
+            <span id="forecast" class="forecast"></span>
+            <span class="pace-label">周期已过 43.9%</span>
+          </div>
+        </div>
+      </div>
+      <footer>北京时间 10:32 · 模拟数据</footer>
+    </section>
+  </main>
+</div>
+<nav class="dock" aria-label="预览选项">
+  <button id="classic" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M3 10h18"/></svg>经典
+  </button>
+  <button id="glass" aria-pressed="true">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C10 5 5 10 5 14a7 7 0 1 0 14 0c0-4-5-9-7-12Z"/><path d="M8.5 14a3.5 3.5 0 0 0 3.5 3.5"/></svg>液态玻璃
+  </button>
+  <i aria-hidden="true"></i>
+  <button id="compact" aria-pressed="false" title="切换 375px 侧栏预览">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M15 4v16"/></svg>侧栏
+  </button>
+</nav>
+<dialog aria-labelledby="account-title">
+  <div class="line">
+    <h2 id="account-title">示例账号</h2>
+    <button id="close" aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+  </div>
+  <p class="line">用户名<strong>demo</strong></p>
+  <p>此预览仅使用模拟数据。点击刷新按钮可切换用量，查看不同额度下的提示。</p>
+</dialog>
+<script>
+const root = document.documentElement
+const byId = id => document.getElementById(id)
+function setGlass(enabled) {
+  root.toggleAttribute('data-glass', enabled)
+  byId('classic').ariaPressed = String(!enabled)
+  byId('glass').ariaPressed = String(enabled)
+}
+byId('classic').onclick = () => setGlass(false)
+byId('glass').onclick = () => setGlass(true)
+byId('compact').onclick = event => {
+  event.currentTarget.ariaPressed = String(document.querySelector('.preview').classList.toggle('compact'))
+}
+
+const pickers = document.querySelectorAll('.picker')
+function dismiss(except) {
+  for (const picker of pickers) {
+    if (picker === except) continue
+    const button = picker.querySelector('button')
+    button.ariaExpanded = 'false'
+    byId(button.getAttribute('aria-controls')).hidden = true
+  }
+}
+for (const picker of pickers) {
+  const button = picker.querySelector('button')
+  const menu = picker.querySelector('[role=radiogroup]')
+  button.onclick = () => {
+    dismiss(picker)
+    menu.hidden = !menu.hidden
+    button.ariaExpanded = String(!menu.hidden)
+    if (!menu.hidden) menu.querySelector(':checked').focus()
+  }
+  menu.onchange = event => {
+    const {name, value} = event.target
+    if (name === 'palette') root.dataset.palette = value
+    else {
+      root.style.colorScheme = value === 'auto' ? 'light dark' : value
+      byId('themeLabel').textContent = {auto:'跟随', light:'浅色', dark:'深色'}[value]
+      byId('themeIcon').setAttribute('href', '#theme-' + value)
+    }
+  }
+  menu.onclick = event => {
+    if (event.target.matches('input')) {
+      dismiss()
+      button.focus()
+    }
+  }
+  picker.onkeydown = event => {
+    if (event.key === 'Escape' || event.key === 'Enter' && event.target.matches('input')) {
+      event.preventDefault()
+      dismiss()
+      button.focus()
+    }
+  }
+}
+document.addEventListener('pointerdown', event => dismiss(event.target.closest('.picker')))
+document.addEventListener('focusin', event => dismiss(event.target.closest('.picker')))
+const dialog = document.querySelector('dialog')
+byId('settings').onclick = () => dialog.showModal()
+byId('close').onclick = () => dialog.close()
+dialog.onclick = event => {
+  const rect = dialog.getBoundingClientRect()
+  if (event.clientX < rect.left || event.clientX > rect.right ||
+      event.clientY < rect.top || event.clientY > rect.bottom) dialog.close()
+}
+
+// 纯本地示例，固定在 10:32，按已过时间估算耗尽时刻。
+const samples = [
+  [32.68, '12.86M', '1,286', '86.5%'],
+  [42.90, '16.38M', '1,604', '83.2%'],
+  [48.25, '18.74M', '1,862', '81.7%'],
+  [15.80, '6.24M', '624', '93.2%']
+]
+let sample = 0
+let privateMode = false
+function render() {
+  const [cost, tokens, requests, cache] = samples[sample]
+  const limit = Number(byId('groups').value)
+  const percent = cost / limit * 100
+  const money = value => privateMode ? '••••' : '$' + value.toFixed(2)
+  byId('cost').textContent = money(cost)
+  byId('tokens').textContent = tokens
+  byId('requests').textContent = requests
+  byId('cache').textContent = cache
+  byId('left').textContent = money(limit - cost)
+  byId('spent').textContent = privateMode ? '金额已隐藏' : '已用 ' + money(cost) + ' / ' + money(limit)
+  byId('ratio').textContent = '已用 ' + percent.toFixed(1) + '%'
+  byId('meter').style.setProperty('--percent', percent + '%')
+  byId('meter').setAttribute('aria-valuenow', percent.toFixed(1))
+  const tone = percent >= 95 ? 'red' : percent >= 80 ? 'orange' : 'accent'
+  document.querySelector('.quota').style.setProperty('--gauge', 'var(--' + tone + ')')
+  byId('meter').style.setProperty('--meter-tint', tone === 'accent' ? 'var(--glow)' : 'var(--sun)')
+  const end = Math.round(632 * limit / cost)
+  const digits = n => String(n).padStart(2, '0')
+  const forecast = byId('forecast')
+  forecast.dataset.tone = end >= 1440 ? 'safe' : percent >= 95 ? 'red' : 'orange'
+  forecast.textContent = end >= 1440 ? '本周期够用' :
+    '预计 ' + digits(Math.floor(end / 60)) + ':' + digits(end % 60) + ' 用完'
+}
+byId('refresh').onclick = () => {
+  sample = (sample + 1) % samples.length
+  render()
+}
+byId('groups').onchange = render
+byId('privacy').onclick = event => {
+  privateMode = !privateMode
+  const button = event.currentTarget
+  button.ariaPressed = String(privateMode)
+  button.title = button.ariaLabel = privateMode ? '显示金额' : '隐藏金额'
+  render()
+}
+render()
+</script>
+</body>
+</html>

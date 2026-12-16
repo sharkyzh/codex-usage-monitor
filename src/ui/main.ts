@@ -219,6 +219,7 @@ function drawAmounts({ usage, quotas, pending = [] }: Snapshot, selected?: strin
   const pace = w ? quotaPace(w, quotaRef, now, paceMode) : null
   const forecastInfo = w && pace ? formatForecast(w, pace, ratio, now) : null
   const meter = byId('meter')
+  meter.style.setProperty('--meter-tint', color === 'accent' ? 'var(--glow)' : 'var(--sun)')
   meter.style.setProperty('--percent', Math.min(100, ratio * 100) + '%')
   meter.setAttribute('aria-valuenow', String(Math.min(100, ratio * 100)))
   const elapsedText = pace ? paceLabel(pace) : ''
@@ -247,8 +248,8 @@ function drawAmounts({ usage, quotas, pending = [] }: Snapshot, selected?: strin
   paceModeBtn.dataset.mode = pace?.mode ?? 'realtime'
   const nextPaceLabel = pace?.mode === 'day' ? '实时' : '按天'
   paceModeBtn.title = !pace ? ''
-    : canTogglePace ? `竖线按${pace.mode === 'day' ? '天' : '实时'}计算（${elapsedDetail}），点击切换为按${nextPaceLabel}`
-    : `竖线表示本周期已过时间比例（${elapsedDetail}）`
+    : canTogglePace ? `时间标记按${pace.mode === 'day' ? '天' : '实时'}计算（${elapsedDetail}），点击切换为按${nextPaceLabel}`
+    : `时间标记表示本周期已过时间比例（${elapsedDetail}）`
   paceModeBtn.setAttribute('aria-label', paceModeBtn.title)
   const others = w && group ? group.windows.filter(item => item !== w) : []
   const details = byId('otherPeriods') as HTMLDetailsElement
@@ -274,6 +275,7 @@ function drawAmounts({ usage, quotas, pending = [] }: Snapshot, selected?: strin
     const wrap = document.createElement('div')
     wrap.className = 'period-item'
     wrap.style.setProperty('--item-gauge', 'var(--' + tone + ')')
+    wrap.style.setProperty('--meter-tint', tone === 'accent' ? 'var(--glow)' : 'var(--sun)')
     wrap.style.setProperty('--item-percent', Math.min(100, r * 100) + '%')
     const row = document.createElement('div')
     row.className = 'line note'
@@ -321,7 +323,7 @@ function drawAmounts({ usage, quotas, pending = [] }: Snapshot, selected?: strin
         ? `${paceLabel(itemPace)}（${percent(itemPace.elapsedRatio)}）`
         : paceLabel(itemPace)
       const nextLabel = itemPace.mode === 'day' ? '实时' : '按天'
-      btn.title = `竖线按${itemPace.mode === 'day' ? '天' : '实时'}计算（${itemDetail}），点击切换为按${nextLabel}`
+      btn.title = `时间标记按${itemPace.mode === 'day' ? '天' : '实时'}计算（${itemDetail}），点击切换为按${nextLabel}`
       btn.setAttribute('aria-label', btn.title)
       const txt = document.createElement('span')
       txt.textContent = paceLabel(itemPace, true)
@@ -818,7 +820,7 @@ function bindPicker(id: string, apply: (value: string, label: string) => void) {
     selected().focus()
   }
   menu.onkeydown = e => {
-    if (['Escape','Enter',' '].includes(e.key)) {
+    if (e.key === 'Escape' || (e.target instanceof HTMLInputElement && ['Enter',' '].includes(e.key))) {
       e.preventDefault()
       close(true)
     }
@@ -833,6 +835,20 @@ function bindPicker(id: string, apply: (value: string, label: string) => void) {
 const closePalette = bindPicker('palette', value => {
   withoutTransition(() => { document.documentElement.dataset.palette = value })
 })
+const glass = byId('glass')
+const glassKey = 'usage-monitor.glass'
+function setGlass(enabled: boolean) {
+  withoutTransition(() => {
+    document.documentElement.toggleAttribute('data-glass', enabled)
+    glass.setAttribute('aria-checked', String(enabled))
+  })
+}
+try { if (localStorage.getItem(glassKey) === 'false') setGlass(false) } catch { /* 宿主可能禁用本地存储。 */ }
+glass.onclick = () => {
+  const enabled = glass.getAttribute('aria-checked') !== 'true'
+  setGlass(enabled)
+  try { localStorage.setItem(glassKey, String(enabled)) } catch { /* 仅在当前面板生效。 */ }
+}
 let hostTheme = ''
 let themeMode = 'auto'
 function applyTheme() {
