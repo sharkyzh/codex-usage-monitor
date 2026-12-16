@@ -36,8 +36,16 @@ function fixture() {
       execFileSync('/usr/bin/security', ['delete-generic-password', '-s', 'CodexUsageMonitor', '-a', account], { stdio:'ignore' })
     })
   }
-  const env: Record<string,string> = mac ? { HOME:root } : { LOCALAPPDATA:root, SystemRoot:process.env.SystemRoot! }
-  return { dir, env, store:new AccountStore(dir) }
+  const server = resolve('plugins/usage-monitor/server.cjs')
+  // Isolate the Node account store without changing HOME for macOS security.
+  const transport = () => new StdioClientTransport({
+    command:process.execPath,
+    args:mac
+      ? ['-e', 'require("node:os").homedir = () => process.argv[2]; require(process.argv[1])', server, root]
+      : [server],
+    env:mac ? undefined : { LOCALAPPDATA:root, SystemRoot:process.env.SystemRoot! }
+  })
+  return { dir, transport, store:new AccountStore(dir) }
 }
 
 test.runIf(process.platform === 'win32')('current user DPAPI round-trip', async () => {
@@ -94,7 +102,7 @@ test('packaged server opens globally and in threads, protects app tools and laun
 },15000)
 
 test.runIf(supported)('packaged server restores encrypted session, changes groups and signs out', async () => {
-  const { dir, env, store } = fixture()
+  const { dir, transport, store } = fixture()
   let release!: () => void
   const delayed = new Promise<void>(resolve => { release = resolve })
   let summaryCalls = 0
@@ -123,9 +131,7 @@ test.runIf(supported)('packaged server restores encrypted session, changes group
     const address = 'http://127.0.0.1:' + (http.address() as AddressInfo).port
     const session = JSON.stringify({root:address,cookie:'cpr_admin_session=fake',expiresAt:'2099-01-01T00:00:00Z'})
     await store.save({provider:'codex-proxy-rs',username:'fixture',address,session})
-    await client.connect(new StdioClientTransport({
-      command:process.execPath, args:[resolve('plugins/usage-monitor/server.cjs')], env
-    }))
+    await client.connect(transport())
     const partial = await client.callTool({name:'read_monitor',arguments:{remaining:0}})
     expect(partial._meta?.panel).toMatchObject({snapshot:{pending:expect.arrayContaining(['rate'])}})
     release()
@@ -157,10 +163,7 @@ test.runIf(supported)('packaged server restores encrypted session, changes group
     expect((await store.read())?.group).toBe('two')
     const reopened = new Client({ name:'reopen-test', version:'1' })
     try {
-      await reopened.connect(new StdioClientTransport({
-        command:process.execPath, args:[resolve('plugins/usage-monitor/server.cjs')],
-        env
-      }))
+      await reopened.connect(transport())
       const cached = await reopened.callTool({name:'read_monitor',arguments:{remaining:0}})
       expect(cached._meta?.panel).toMatchObject({account:{group:'two'},snapshot:{
         usage:{data:{requests:42}},pending:expect.arrayContaining(['usage','rate','quotas'])
@@ -182,7 +185,7 @@ test.runIf(supported)('packaged server restores encrypted session, changes group
 }, sessionTimeout)
 
 test.runIf(supported)('remembered credentials restore only the expired account and stop on rejection or opt-out', async () => {
-  const { dir, env, store } = fixture()
+  const { dir, transport, store } = fixture()
   const password = '  模拟密码-' + randomUUID() + '  '
   const expiresAt = '2099-01-01T00:00:00Z'
   let logins = 0
@@ -234,9 +237,7 @@ test.runIf(supported)('remembered credentials restore only the expired account a
     await store.upsert(saved)
     await store.upsert({ provider, address, username:'other', session })
     expect(await readFile(join(dir, 'account.dat'), 'utf8')).not.toContain(password)
-    await client.connect(new StdioClientTransport({
-      command:process.execPath, args:[resolve('plugins/usage-monitor/server.cjs')], env
-    }))
+    await client.connect(transport())
     const call = async (name: string, args = {}) => {
       const result = await client.callTool({ name, arguments:args }, undefined, credentialsRequestOptions)
       expect(JSON.stringify(result)).not.toContain(password)
@@ -309,7 +310,7 @@ test.runIf(supported)('remembered credentials restore only the expired account a
 }, credentialsTimeout)
 
 test.runIf(supported)('multi-account switching, global sync, legacy migration, isolated caches and concurrent updates', async () => {
-  const { dir:storeDir, env:spawnEnv, store } = fixture()
+  const { dir:storeDir, transport, store } = fixture()
   let expiredCookie = ''
   const requests: string[] = []
   const http = createServer((req, res) => {
@@ -373,12 +374,8 @@ test.runIf(supported)('multi-account switching, global sync, legacy migration, i
     expect(afterConcurrent.accounts.find(a => a.id === aliceId)?.group).toBe('a1')
     expect(afterConcurrent.accounts.find(a => a.id === bobId)?.group).toBe('b2')
 
-    await clientA.connect(new StdioClientTransport({
-      command: process.execPath, args: [resolve('plugins/usage-monitor/server.cjs')], env: spawnEnv
-    }))
-    await clientB.connect(new StdioClientTransport({
-      command: process.execPath, args: [resolve('plugins/usage-monitor/server.cjs')], env: spawnEnv
-    }))
+    await clientA.connect(transport())
+    await clientB.connect(transport())
 
     const call = (name: string, args = {}) => clientA.callTool({ name, arguments:args })
     const list = await call('list_accounts')
