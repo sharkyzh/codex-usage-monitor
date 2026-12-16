@@ -10,6 +10,9 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { test, expect } from 'vitest'
 import { AccountStore, accountId, seal, unseal } from '../src/windows'
 
+// Each DPAPI operation starts Windows PowerShell, which can be slow on hosted runners.
+const githubActions = process.env.GITHUB_ACTIONS === 'true'
+
 test.runIf(process.platform === 'win32')('current user DPAPI round-trip', async () => {
   const sample = '模拟会话/fixture-123'
   const cipher = await seal(sample)
@@ -152,7 +155,7 @@ test.runIf(process.platform === 'win32')('packaged server restores encrypted ses
     await client.close()
     http.close()
   }
-}, 20000)
+}, githubActions ? 60_000 : 20_000)
 
 test.runIf(process.platform === 'win32')('multi-account switching, global sync, legacy migration, isolated caches and concurrent updates', async () => {
   const root = resolve('artifacts/multi-' + randomUUID())
@@ -327,4 +330,4 @@ test.runIf(process.platform === 'win32')('multi-account switching, global sync, 
     await clientB.close()
     http.close()
   }
-}, 25000)
+}, githubActions ? 90_000 : 25_000)
