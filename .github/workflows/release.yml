@@ -1,6 +1,7 @@
 name: 发布 Usage Monitor
 
 on:
+  workflow_dispatch:
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
@@ -11,6 +12,8 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -18,11 +21,21 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - name: 检查标签并安装锁定的依赖
+      - name: 确定发布版本
+        id: version
         shell: pwsh
         run: |
           $version = (Get-Content -Raw "package.json" | ConvertFrom-Json).version
-          if ($env:GITHUB_REF_NAME -cne "v$version") { throw "标签与 package.json 版本不一致" }
+          if ($version -notmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') { throw "正式版需要三段数字版本号" }
+          $tag = "v$version"
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -cne $tag) {
+            throw "标签 $env:GITHUB_REF_NAME 与 package.json 中的版本 $version 不一致"
+          }
+          Write-Host "发布 $tag，提交 $env:GITHUB_SHA"
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+      - name: 安装锁定的依赖
+        shell: pwsh
+        run: |
           $lock = Get-Content -Raw "package-lock.json"
           $lock.Replace("https://mirrors.tencent.com/npm/", "https://registry.npmjs.org/") |
             Set-Content -NoNewline -Encoding utf8 "package-lock.json"
@@ -51,12 +64,29 @@ jobs:
         with:
           name: usage-monitor
       - name: 校验并创建 GitHub Release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
-          zip="usage-monitor-$GITHUB_REF_NAME.zip"
+          zip="usage-monitor-$TAG.zip"
           sha256sum --check "$zip.sha256"
-          gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" \
-            --verify-tag --title "Usage Monitor $GITHUB_REF_NAME" --generate-notes \
+
+          # 同时查询轻量标签和附注标签指向的提交。
+          ref="refs/tags/$TAG"
+          refs=$(git ls-remote --tags "$GITHUB_SERVER_URL/$GH_REPO.git" "$ref" "$ref^{}")
+          if [[ -z "$refs" ]]; then
+            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+              echo "::error::远端标签 $TAG 已不存在，停止发布"
+              exit 1
+            fi
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref="$ref" -f sha="$GITHUB_SHA"
+          elif ! grep -q "^$GITHUB_SHA[[:space:]]" <<< "$refs"; then
+            echo "::error::标签 $TAG 已指向其他提交，请更新 package.json 版本并重新构建"
+            exit 1
+          fi
+
+          gh release create "$TAG" "$zip" "$zip.sha256" \
+            --verify-tag --title "Usage Monitor $TAG" --generate-notes \
             --notes "Windows 用户请下载 $zip，完整解压后双击 install.cmd。需要 Codex CLI 和 Node.js 22.16 或更高版本。"

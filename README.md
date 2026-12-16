@@ -1,4 +1,4 @@
-# Usage Monitor 0.0.14
+# Usage Monitor 0.0.15
 
 Windows 本地 Codex 插件，按北京时间显示 Codex Proxy RS 当前账号的今日 Token、请求数、缓存率、实际消费和活动分组额度。数据来自所连接实例的个人用量统计，范围可能包括其他客户端，不等于单条 Codex 会话的消耗。
 
@@ -150,8 +150,12 @@ codex plugin add "usage-monitor@usage-monitor-local" --json
 1. 修改根目录 `package.json` 的 `version`，使用三段数字版本号。构建会同步插件清单、锁文件和本文标题。Codex 根据插件清单版本选择安装缓存目录。
 2. 在 Windows 上运行下方命令。检查 `artifacts/usage-monitor-v版本号.zip` 和对应的 `.zip.sha256`，在独立环境中试装。
 3. 将源码、同步后的版本文件和 `plugins/usage-monitor/` 中的构建结果一起同步到 GitHub 的 `main`。确认仓库已启用 Actions，允许发布任务写入仓库内容。
-4. 为该提交推送与版本一致的 Git 标签，例如版本 `1.2.3` 对应 `v1.2.3`。使用镜像时还需确认标签已同步至 GitHub。无需提前创建 Release。
-5. 在 [Actions](https://github.com/sharkyzh/codex-usage-monitor/actions/workflows/release.yml) 查看进度。标签触发构建、测试、Git 产物核对和面板测试，全部通过后才创建 GitHub Release，附带安装包、SHA-256 和自动生成的发布说明。
+4. 打开 [Actions → 发布 Usage Monitor](https://github.com/sharkyzh/codex-usage-monitor/actions/workflows/release.yml)，点击 **Run workflow**，选择 `main`，再点击 **Run workflow** 确认发布。按钮在工作流同步到 GitHub 默认分支后可用，需要仓库写入权限。
+5. 工作流从选中提交的 `package.json` 读取版本。构建、测试、Git 产物核对、面板测试和校验和检查全部通过后，手动发布会为本次构建的提交创建缺失的标签，例如 `v1.2.3`，再创建 [GitHub Release](https://github.com/sharkyzh/codex-usage-monitor/releases)，附带安装包、SHA-256 和自动生成的发布说明。
+
+也可以直接推送与版本一致的 Git 标签触发发布，两种方式任选其一。使用镜像时请确认对应的分支或标签已同步至 GitHub。
+
+同名标签指向同一提交时可以复用，指向其他提交时会停止发布。已有 Release 不会被覆盖。若修复后提交已变化，请使用尚未占用的版本号重新构建、同步，再从 `main` 发起新运行。`Re-run jobs` 会重跑原提交。
 
 ```powershell
 npm ci --ignore-scripts
