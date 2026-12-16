@@ -1,4 +1,4 @@
-# Usage Monitor 0.0.13
+# Usage Monitor 0.0.14
 
 Windows 本地 Codex 插件，按北京时间显示 Codex Proxy RS 当前账号的今日 Token、请求数、缓存率、实际消费和活动分组额度。数据来自所连接实例的个人用量统计，范围可能包括其他客户端，不等于单条 Codex 会话的消耗。
 
