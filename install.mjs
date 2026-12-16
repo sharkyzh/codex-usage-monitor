@@ -1,6 +1,7 @@
 import { execSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
+import { homedir } from 'node:os'
 
 const marketplace = 'usage-monitor-local'
 const plugin = 'plugins/usage-monitor'
@@ -27,8 +28,10 @@ try {
   if (major < 22 || (major === 22 && minor < 16)) throw new Error('请安装 Node.js 22.16 或更高版本。')
   process.chdir(import.meta.dirname)
   const source = existsSync('package.json')
-  if (!source && !process.env.LOCALAPPDATA) throw new Error('找不到 Windows 本地应用数据目录。')
-  const root = source ? process.cwd() : join(process.env.LOCALAPPDATA, 'CodexUsageMonitor', 'marketplace')
+  if (!['win32', 'darwin'].includes(process.platform)) throw new Error('仅支持 Windows 和 macOS。')
+  const data = process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support') : process.env.LOCALAPPDATA
+  if (!source && !data) throw new Error('找不到本地应用数据目录。')
+  const root = source ? process.cwd() : join(data, 'CodexUsageMonitor', 'marketplace')
   const { marketplaces } = codexJson('codex plugin marketplace list --json')
   const existing = marketplaces.find(m => m.name === marketplace)
   if (existing && (!existsSync(existing.root) || !existsSync(root) ||

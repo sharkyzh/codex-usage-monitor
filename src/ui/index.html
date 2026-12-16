@@ -253,7 +253,7 @@
       <label>服务根地址<input id="address" type="url" placeholder="https://proxy.example.com" required maxlength="256" aria-describedby="addressHelp"></label>
       <p id="addressHelp" class="note">请填写服务根地址，省略 /api/v1 和查询参数。</p>
       <label>用户名<input id="username" autocomplete="username" required maxlength="256"></label>
-      <p class="note">下一步在 Windows 密码框中登录。仅在本机加密保存会话。</p>
+      <p class="note">下一步在系统密码框中登录。仅在本机加密保存会话。</p>
       <div class="form-actions">
         <button id="backSettings" type="button" hidden>返回</button>
         <button id="login" class="primary">继续登录</button>
@@ -298,7 +298,7 @@
         </div>
         <div id="switchForm" hidden></div>
         <div id="logoutPrompt" hidden>
-          <p id="logoutDesc">将清除本机保存的账号信息和用量缓存。同一 Windows 用户下的其他用量面板也会退出，远程会话不受影响。</p>
+          <p id="logoutDesc">将清除本机保存的账号信息和用量缓存。同一本机用户下的其他用量面板也会退出，远程会话不受影响。</p>
           <div class="actions">
             <button id="cancelLogout" type="button">取消</button>
             <button id="confirmLogout" type="button" class="danger">退出登录</button>

@@ -3,8 +3,10 @@ import { createInterface } from 'node:readline'
 import { resolve } from 'node:path'
 import { strict as assert } from 'node:assert'
 const home = resolve(process.argv.includes('--zip') ? 'artifacts/codex-zip-test' : 'artifacts/codex-test')
-const env = { ...process.env, CODEX_HOME:home, LOCALAPPDATA:home }
-const child = spawn('powershell.exe',['-NoProfile','-Command','codex app-server'],{env,windowsHide:true,stdio:['pipe','pipe','pipe']})
+const mac = process.platform === 'darwin'
+const env = { ...process.env, CODEX_HOME:home, ...(mac ? { HOME:home } : { LOCALAPPDATA:home }) }
+const child = spawn(mac ? 'codex' : 'powershell.exe', mac ? ['app-server'] : ['-NoProfile','-Command','codex app-server'],
+  {env,windowsHide:true,stdio:['pipe','pipe','pipe']})
 child.stderr.on('data', chunk => {
   for (const line of chunk.toString().split('\n')) {
     if (/usage-monitor|server.cjs|Cannot find module/.test(line)) console.error(line.slice(0,450))

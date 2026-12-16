@@ -54,8 +54,36 @@ jobs:
             artifacts/usage-monitor-*.zip.sha256
           if-no-files-found: error
 
-  release:
+  macos:
     needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v5
+        with:
+          name: usage-monitor
+          path: artifacts
+      - name: 检查 Windows 生成的双平台安装包
+        run: |
+          ditto -x -k artifacts/usage-monitor-*.zip artifacts/bundle
+          test -x artifacts/bundle/install.command
+          cmp install.command artifacts/bundle/install.command
+          sh -n artifacts/bundle/install.command
+      - name: 构建并验证钥匙串、会话恢复和多账号切换
+        run: |
+          sed -i '' 's|https://mirrors.tencent.com/npm/|https://registry.npmjs.org/|g' package-lock.json
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          cmp plugins/usage-monitor/server.cjs artifacts/bundle/plugins/usage-monitor/server.cjs
+          npm test
+
+  release:
+    needs: [build, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -89,4 +117,4 @@ jobs:
 
           gh release create "$TAG" "$zip" "$zip.sha256" \
             --verify-tag --title "Usage Monitor $TAG" --generate-notes \
-            --notes "Windows 用户请下载 $zip，完整解压后双击 install.cmd。需要 Codex CLI 和 Node.js 22.16 或更高版本。"
+            --notes "下载 $zip 并完整解压。Windows 双击 install.cmd，macOS 双击 install.command 或在解压目录执行 node install.mjs。需要 Codex CLI 和 Node.js 22.16 或更高版本。"

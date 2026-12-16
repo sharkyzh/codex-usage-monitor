@@ -24,7 +24,7 @@ const errors: Record<Problem, string> = {
   expired: '登录失败或会话已过期，请重新登录。',
   address: '请填写 HTTPS 服务根地址，不要包含 /api/v1、查询参数或凭据。',
   cancelled: '已取消登录。',
-  storage: '无法打开本机密码框或读写凭据，请检查 Windows 用户权限。'
+  storage: '无法打开本机密码框或读写凭据，请检查本机用户权限。'
 }
 const retryableProblems = new Set<Problem>(['offline', 'busy', 'invalid'])
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 })
@@ -547,11 +547,11 @@ function showSettings(view: 'accountSummary' | 'switchForm' | 'logoutPrompt',
     const clearAll = logoutTarget.mode === 'all' || accounts.length <= 1
     if (logoutTarget.mode === 'all' && accounts.length > 1) {
       byId('dialogTitle').textContent = '确认退出全部账号？'
-      byId('logoutDesc').textContent = '将清除本机保存的所有账号信息和用量缓存。同一 Windows 用户下的其他用量面板也会退出，远程会话不受影响。'
+      byId('logoutDesc').textContent = '将清除本机保存的所有账号信息和用量缓存。同一本机用户下的其他用量面板也会退出，远程会话不受影响。'
       byId('confirmLogout').textContent = '退出全部'
     } else if (clearAll) {
       byId('dialogTitle').textContent = '确认退出登录？'
-      byId('logoutDesc').textContent = '将清除本机保存的账号信息和用量缓存。同一 Windows 用户下的其他用量面板也会退出，远程会话不受影响。'
+      byId('logoutDesc').textContent = '将清除本机保存的账号信息和用量缓存。同一本机用户下的其他用量面板也会退出，远程会话不受影响。'
       byId('confirmLogout').textContent = '退出登录'
     } else {
       const targetAccount = logoutTarget.mode === 'single' ? logoutTarget.account : account
@@ -561,7 +561,7 @@ function showSettings(view: 'accountSummary' | 'switchForm' | 'logoutPrompt',
       strong.textContent = targetAccount.username
       byId('logoutDesc').replaceChildren(
         '将移除账号 ', strong,
-        ` 的本机登录信息和缓存${isCurrent ? '，并自动切换到其他已保存账号' : ''}。同一 Windows 用户下的其他用量面板将同步更新。`
+        ` 的本机登录信息和缓存${isCurrent ? '，并自动切换到其他已保存账号' : ''}。同一本机用户下的其他用量面板将同步更新。`
       )
       byId('confirmLogout').textContent = '移除账号'
     }
@@ -596,7 +596,7 @@ async function run(name = 'read_monitor', args: Record<string,unknown> = {}, bac
   if (name === 'connect_account') byId('login').textContent = '等待密码框登录…'
   if (name === 'disconnect_account') byId('confirmLogout').textContent = '正在退出…'
   if (dialog.open) dialogMessage(
-    name === 'connect_account' ? '请在 Windows 密码框中登录…'
+    name === 'connect_account' ? '请在系统密码框中登录…'
       : name === 'switch_account' ? '正在切换账号…'
       : '正在退出登录…'
   )

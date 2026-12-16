@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { version } from '../package.json'
 import { limiting, Monitor, MonitorError, problemOf, shanghaiDay } from './core'
 import { providers } from './providers'
-import { AccountStore, passwordPrompt, type Account } from './windows'
+import { AccountStore, passwordPrompt, type Account } from './accounts'
 import type { AccountSummary, PanelState } from './panel'
 
 const server = new McpServer({ name: 'usage-monitor', version })

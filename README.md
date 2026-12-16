@@ -1,6 +1,6 @@
-# Usage Monitor 0.0.15
+# Usage Monitor 0.0.16
 
-Windows 本地 Codex 插件，按北京时间显示 Codex Proxy RS 当前账号的今日 Token、请求数、缓存率、实际消费和活动分组额度。数据来自所连接实例的个人用量统计，范围可能包括其他客户端，不等于单条 Codex 会话的消耗。
+适用于 Windows 和 macOS 的本地 Codex 插件，按北京时间显示 Codex Proxy RS 当前账号的今日 Token、请求数、缓存率、实际消费和活动分组额度。数据来自所连接实例的个人用量统计，范围可能包括其他客户端，不等于单条 Codex 会话的消耗。
 
 除了打开面板，还可以[在聊天中查询用量](#在聊天中查询用量)、比较多个账号的剩余额度或切换监控账号。
 
@@ -8,13 +8,15 @@ Windows 本地 Codex 插件，按北京时间显示 Codex Proxy RS 当前账号�
 
 ## 快速安装
 
-准备 Windows、支持 MCP Apps 的 Codex 桌面客户端、Codex CLI、Node.js 22.16 或更高版本（推荐 24）和自己的 Codex Proxy RS 账号。在 PowerShell 中确认 `codex --version` 和 `node --version` 可用。安装和更新前请完全退出 Codex。
+准备 Windows 或 macOS、支持 MCP Apps 的 Codex 桌面客户端、Codex CLI、Node.js 22.16 或更高版本（推荐 24）和自己的 Codex Proxy RS 账号。在 Windows PowerShell 或 macOS 终端确认 `codex --version` 和 `node --version` 可用。安装和更新前请完全退出 Codex。
+
+macOS 从 0.0.16 开始支持。Apple Silicon 和 Intel 使用同一个包，需确保本机能运行上述客户端和 Node.js。换电脑或系统后请重新登录，两个系统的加密文件不能互换。
 
 **以下方式任选一种。** 它们共用市场名 `usage-monitor-local`，更新时请沿用原方式。用 `codex plugin marketplace list` 可查看当前来源。
 
 ### 方式一 · GitHub 插件市场
 
-需要 Git 和 GitHub 访问权限。在独立的 PowerShell 窗口中运行以下命令，直接安装 `main` 分支中已构建的插件。
+需要 Git 和 GitHub 访问权限。在独立的终端窗口中运行以下命令，直接安装 `main` 分支中已构建的插件。
 
 ```powershell
 codex plugin marketplace add sharkyzh/codex-usage-monitor --ref main
@@ -31,33 +33,39 @@ codex plugin add "usage-monitor@usage-monitor-local" --json
 ### 方式二 · 双击安装正式版
 
 1. 在 [GitHub Releases](https://github.com/sharkyzh/codex-usage-monitor/releases) 中下载附件 **`usage-monitor-v版本号.zip`**。GitHub 自动提供的 `Source code` 是源码包。若尚无发行版，请使用方式一。
-2. 完整解压到新目录，保留 `.agents`、`.codex-plugin` 和 `.mcp.json`，双击 **`install.cmd`**。无需 Git、npm 或管理员权限。
-3. 看到「已安装并验证」后即可移走解压目录。插件市场保存在 `%LOCALAPPDATA%\CodexUsageMonitor\marketplace`。更新时下载新版并重复以上步骤，无需清除账号。
+2. 完整解压到新目录，保留 `.agents`、`.codex-plugin` 和 `.mcp.json` 等隐藏项目。Windows 双击 **`install.cmd`**，macOS 双击 **`install.command`**。无需 Git、npm 或管理员权限。
+3. 看到「已安装并验证」后即可移走解压目录。插件市场保存在下表所列数据目录的 `marketplace` 子目录。更新时下载新版并重复以上步骤，无需清除账号。
 
-如需校验下载文件，在下载目录执行 `Get-FileHash .\usage-monitor-v*.zip -Algorithm SHA256`，与同版本的 `.zip.sha256` 附件中的哈希值比对。
+| 系统 | 数据目录 | 在下载目录校验安装包 |
+| --- | --- | --- |
+| Windows | `%LOCALAPPDATA%\CodexUsageMonitor` | `Get-FileHash .\usage-monitor-v*.zip -Algorithm SHA256` |
+| macOS | `~/Library/Application Support/CodexUsageMonitor` | `shasum -a 256 usage-monitor-v*.zip` |
+
+请与同版本的 `.zip.sha256` 附件比对。若 macOS 无法双击启动脚本，确认来源和校验值后，在解压目录打开终端，运行 `node install.mjs`。
 
 ### 首次使用与故障排查
 
-重启 Codex，从主侧边栏的插件入口打开「今日用量」，或在本地会话中输入 `@Usage Monitor 打开今日用量面板`。填写服务根地址、用户名，在 Windows 密码框中登录。云端会话无法访问本机插件。
+重启 Codex，从主侧边栏的插件入口打开「今日用量」，或在本地会话中输入 `@Usage Monitor 打开今日用量面板`。填写服务根地址、用户名，在系统密码框中登录。云端会话无法访问本机插件。
 
 - **出现同名市场提示**时，脚本会停止。原先手动注册本地目录的用户可将新版 ZIP 完整解压到原目录，在该目录执行 `codex plugin add "usage-monitor@usage-monitor-local" --json`。请保留该目录。
 - **提示“拒绝访问”或 `failed to back up plugin cache entry`** 时，请退出正在使用插件的 Codex 桌面客户端和 CLI 会话，再从独立的 PowerShell 窗口重试。
-- **使用完整源码**时，还需要 npm。双击根目录的 `install.cmd` 会在缺少 `node_modules` 时安装依赖，构建后从源码目录注册并安装。依赖变更后先运行 `npm ci --ignore-scripts`。两种安装脚本均支持 `.\install.cmd --no-pause`。
+- **macOS 提示无法读写凭据**时，请确认登录钥匙串已解锁，并允许本机访问 Usage Monitor 的钥匙串项目。系统拒绝访问时插件会停止读写加密账号文件。
+- **使用完整源码**时，还需要 npm。在根目录运行 `node install.mjs` 会在缺少 `node_modules` 时安装依赖，构建后从源码目录注册并安装。依赖变更后先运行 `npm ci --ignore-scripts`。双击安装脚本也支持命令行运行，Windows 使用 `.\install.cmd --no-pause`，macOS 使用 `sh install.command --no-pause`。
 
 ## 常用管理命令
 
-在 PowerShell 中运行以下命令。涉及 npm 的命令需在源码根目录执行。
+在 PowerShell 或终端中运行以下命令。涉及 npm 的命令需在源码根目录执行。
 
 | 操作 | 命令 |
 | --- | --- |
-| 安装或更新本地包或源码版 | `.\install.cmd` |
+| 安装或更新本地包或源码版 | `node install.mjs` |
 | 查看本地市场名称和目录 | `codex plugin marketplace list` |
 | 查看本地用量工具市场中的插件 | `codex plugin list --marketplace usage-monitor-local` |
 | 安装或更新插件并显示版本和路径 | `codex plugin add "usage-monitor@usage-monitor-local" --json` |
 | 构建插件 | `npm run build` |
 | 构建并运行自动化测试 | `npm run check` |
 | 使用当前构建运行面板界面测试 | `npm run test:ui` |
-| 构建、测试并生成 Windows 安装包和校验文件 | `npm run package` |
+| 构建、测试并生成双平台安装包和校验文件 | `npm run package` |
 
 ## 在聊天中查询用量
 
@@ -75,7 +83,7 @@ codex plugin add "usage-monitor@usage-monitor-local" --json
 | `get_today_usage` | 只读 | 查询北京时间当天的 Token、请求数、实际消费和缓存率 | 可选 `accountId`、`force` |
 | `get_quotas` | 只读 | 查询各分组每个周期的上限、已用金额、剩余额度和重置时间 | 可选 `accountId`、`allAccounts`、`force` |
 | `list_accounts` | 只读 | 列出本机已保存的账号 ID、用户名和当前账号 ID，不校验会话是否过期 | 无 |
-| `set_active_account` | 切换账号 | 修改同一 Windows 用户下所有用量面板的当前账号，不改变 Codex 本身的登录账号 | 必填 `accountId` |
+| `set_active_account` | 切换账号 | 修改同一本机用户下所有用量面板的当前账号，不改变 Codex 本身的登录账号 | 必填 `accountId` |
 
 ### 查询范围与结果
 
@@ -107,10 +115,12 @@ codex plugin add "usage-monitor@usage-monitor-local" --json
 
 ### 登录与隐私
 
-- 输入服务根地址和用户名，点击「继续登录」。核对 Windows 密码框中的实际地址和账号后输入密码。不要把密码粘贴进聊天。远程地址要求 HTTPS，仅 localhost、127.0.0.1 和 [::1] 可以使用 HTTP。请使用最终服务地址，插件拒绝重定向。
-- 服务地址、用户名和选中的分组会通过面板工具传给本地服务。密码仅用于当次登录，不通过 MCP 工具参数传递。会话 Cookie 和多账号设置在本机使用 Windows DPAPI 按当前用户加密保存于 `%LOCALAPPDATA%/CodexUsageMonitor/account.dat`（旧版单账号凭据会自动兼容迁移）。同一 Windows 账号下的全局页面和会话侧面板共享已保存的账号列表与当前活跃账号，切换账号后其他面板会在下次刷新时自动同步。
+- 输入服务根地址和用户名，点击「继续登录」。核对系统密码框中的实际地址和账号后输入密码。不要把密码粘贴进聊天。远程地址要求 HTTPS，仅 localhost、127.0.0.1 和 [::1] 可以使用 HTTP。请使用最终服务地址，插件拒绝重定向。
+- 服务地址、用户名和选中的分组会通过面板工具传给本地服务。密码仅用于当次登录，不通过 MCP 工具参数传递。会话 Cookie 和多账号设置加密保存在数据目录的 `account.dat`。同一本机用户的全局页面和会话侧面板共享账号列表与当前活跃账号，切换后其他面板会在下次刷新时自动同步。
+- **Windows** 使用 Windows PowerShell 和 WPF 密码框，DPAPI 按当前用户加密，兼容旧版单账号凭据。
+- **macOS** 使用系统 AppleScript 隐藏输入框，120 秒未确认会取消。账号文件采用 AES-256-GCM 加密，随机密钥由登录钥匙串的 `CodexUsageMonitor` 项目保存。退出全部账号后只保留随机密钥供下次使用，钥匙串中没有登录密码或会话 Cookie。
 - 打开面板时，统计结果通过应用专用的工具结果元数据传给面板。点击今日消费旁的眼睛图标，可隐藏当前面板及其标签中的金额，仍显示用量、额度比例和重置时间。明暗模式、配色、液态玻璃、隐藏金额与周/月额度时间标记计算方式（实时 / 按天）的偏好保存在面板本地存储中，宿主禁用存储时仅在当前面板生效。分享屏幕前请检查其他已打开的面板。宿主可能需要批准本地工具调用。
-- 登录使用 Windows PowerShell 和系统 WPF 密码框。若组织策略禁止运行本地程序或弹出窗口，登录可能无法完成。无需运行 SubscribeMonitor，无需开放本机网络端口。
+- 若组织策略禁止运行本地程序或弹出窗口，登录可能无法完成。无需运行 SubscribeMonitor，无需开放本机网络端口。
 - 普通工具调用单次等待上限为 30 秒，登录保留 150 秒供输入密码。单个上游请求超时为 10 秒。插件只向标准错误流记录接口简称、状态和耗时，不写入请求地址、账号、凭据或统计值。
 
 ### 查看刷新状态
@@ -124,7 +134,7 @@ codex plugin add "usage-monitor@usage-monitor-local" --json
 | 部分不可用 | 有指标读取失败且没有可用缓存，缺失的数值显示为 `--`。 |
 | 未获取到数据 | 本次读取结束后，所有指标都没有可用的更新时间。 |
 
-- 各账号最近一次统计分别保存在 `%LOCALAPPDATA%/CodexUsageMonitor/snapshot-<id>.dat`，使用与对应账号和登录会话绑定的密钥加密。新进程读取或切换账号后可先显示该账号当日缓存，联网刷新时顶部统一提示“更新中”。移除账号、清除登录或检测到会话过期时仅清空对应账号缓存。缓存不可读时直接重新获取。
+- 各账号最近一次统计分别保存在数据目录的 `snapshot-<id>.dat`，使用与对应账号和登录会话绑定的密钥加密。新进程读取或切换账号后可先显示该账号当日缓存，联网刷新时顶部统一提示“更新中”。移除账号、清除登录或检测到会话过期时仅清空对应账号缓存。缓存不可读时直接重新获取。
 - 用量和缓存率默认每 60 秒更新，额度每 5 分钟更新。手动刷新会同时获取三项数据。跨北京时间零点时清除昨日用量。面板隐藏或打开账号菜单、账号设置时暂停自动刷新，恢复可见时检查缓存。多个会话可能分别发出请求。
 
 ### 读懂分组额度
@@ -140,7 +150,7 @@ codex plugin add "usage-monitor@usage-monitor-local" --json
 - 点击 Token 数字可复制完整数值。在「账号设置」中，点击用户名旁的复制按钮可复制用户名。复制成功后会短暂显示「已复制」。宿主禁止写入剪贴板时可手动复制。
 - 点击右上角账号按钮可打开快捷切换菜单，直接在不同已登录账号间一键免密切换，或点击「添加账号」「账号设置」进入管理弹窗。添加账号默认保留当前数据源和服务地址，可按需修改后登录新账号（最多保存 20 个账号，同一服务地址与用户名重复登录会更新会话）。点击关闭按钮、弹窗外的遮罩或按 Esc 可返回用量面板。
 - 保存多个账号后，可在「账号设置」中滚动查看账号列表，单独移除某个账号，或选择「退出当前账号」「退出全部账号」。单独移除时，请核对确认框中加粗的用户名。移除当前账号后，面板会自动切换到另一个已保存的账号。
-- 移除最后一个账号或退出全部账号会清除本机保存的所有账号信息和用量缓存。同一 Windows 用户下的其他面板将在下次读取时同步，远程会话不受影响。卸载前建议先退出全部账号。
+- 移除最后一个账号或退出全部账号会清除本机保存的所有账号信息和用量缓存。同一本机用户下的其他面板将在下次读取时同步，远程会话不受影响。卸载前建议先退出全部账号。
 - 当前账号会话失效时，可直接重新登录、移除该账号，或通过右上角菜单切换到其他有效账号。会话失效或权限不足时请核对实例版本与账号权限。
 
 ## 开发与扩展（仅源码目录）
@@ -148,7 +158,7 @@ codex plugin add "usage-monitor@usage-monitor-local" --json
 ### 发布正式版
 
 1. 修改根目录 `package.json` 的 `version`，使用三段数字版本号。构建会同步插件清单、锁文件和本文标题。Codex 根据插件清单版本选择安装缓存目录。
-2. 在 Windows 上运行下方命令。检查 `artifacts/usage-monitor-v版本号.zip` 和对应的 `.zip.sha256`，在独立环境中试装。
+2. 在 Windows 或 macOS 上运行下方命令。检查 `artifacts/usage-monitor-v版本号.zip` 和对应的 `.zip.sha256`，在独立环境中试装。发布流程会在 Windows 上打包，并在 macOS 上校验安装入口、构建结果、密码框脚本编译和真实钥匙串的模拟会话读写。发布前还应在 Mac 桌面端手动验证密码框确认、取消和重新登录。
 3. 将源码、同步后的版本文件和 `plugins/usage-monitor/` 中的构建结果一起同步到 GitHub 的 `main`。确认仓库已启用 Actions，允许发布任务写入仓库内容。
 4. 打开 [Actions → 发布 Usage Monitor](https://github.com/sharkyzh/codex-usage-monitor/actions/workflows/release.yml)，点击 **Run workflow**，选择 `main`，再点击 **Run workflow** 确认发布。按钮在工作流同步到 GitHub 默认分支后可用，需要仓库写入权限。
 5. 工作流从选中提交的 `package.json` 读取版本。构建、测试、Git 产物核对、面板测试和校验和检查全部通过后，手动发布会为本次构建的提交创建缺失的标签，例如 `v1.2.3`，再创建 [GitHub Release](https://github.com/sharkyzh/codex-usage-monitor/releases)，附带安装包、SHA-256 和自动生成的发布说明。
@@ -171,7 +181,7 @@ npm run test:ui
 
 - `.agents/plugins/marketplace.json` 声明项目本地市场。`plugins/usage-monitor/.codex-plugin/plugin.json` 和 `.mcp.json` 声明插件及相对启动路径。
 - `src/core.ts` 定义数据源接口、额度选择和缓存。`src/providers/proxy.ts` 处理 Codex Proxy RS 协议，`src/providers/index.ts` 注册数据源。
-- `src/windows.ts` 负责本机密码提示和凭据保护。`src/server.ts` 注册 MCP 工具与资源。`src/panel.ts` 定义面板数据。
+- `src/accounts.ts` 管理账号和缓存，`src/windows.ts`、`src/macos.ts` 分别负责本机密码提示和凭据保护。`src/server.ts` 注册 MCP 工具与资源。`src/panel.ts` 定义面板数据。
 - `src/ui/index.html`、`style.css`、`main.ts` 分别负责布局、明暗主题和面板交互。
 - `package.json`、`package-lock.json`、`tsconfig.json`、`build.mjs` 固定依赖和构建流程。`.gitignore` 排除依赖和验证产物。
-- `tests/provider.test.ts` 验证数据映射、网络和刷新策略。`tests/plugin.test.ts` 验证加密会话和打包的 MCP 服务。`tests/panel.mjs` 和 `tests/codex-smoke.mjs` 分别检查浏览器面板和 Codex 工具发现。
+- `tests/provider.test.ts` 验证数据映射、网络和刷新策略。`tests/plugin.test.ts` 验证加密会话和打包的 MCP 服务，在 macOS 上使用随机测试目录对应的独立钥匙串项目，测试后清理。`tests/macos.test.ts` 模拟系统命令验证凭据保护和错误处理。`tests/panel.mjs` 和 `tests/codex-smoke.mjs` 分别检查浏览器面板和 Codex 工具发现。

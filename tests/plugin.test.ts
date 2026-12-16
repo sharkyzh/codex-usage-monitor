@@ -1,17 +1,35 @@
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { readFile } from 'node:fs/promises'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { test, expect } from 'vitest'
-import { AccountStore, accountId, seal, unseal } from '../src/windows'
+import { test, expect, onTestFinished } from 'vitest'
+import { AccountStore, accountId } from '../src/accounts'
+import { seal, unseal } from '../src/windows'
 
 // Each DPAPI operation starts Windows PowerShell, which can be slow on hosted runners.
 const githubActions = process.env.GITHUB_ACTIONS === 'true'
+const mac = process.platform === 'darwin'
+const supported = mac || process.platform === 'win32'
+
+function fixture() {
+  const root = resolve('artifacts/fixture-' + randomUUID())
+  const dir = mac ? join(root, 'Library', 'Application Support', 'CodexUsageMonitor') : join(root, 'CodexUsageMonitor')
+  if (mac) {
+    // Limit cleanup to this test's randomly named store, even when run outside CI.
+    const account = createHash('sha256').update(dir).digest('hex')
+    onTestFinished(() => {
+      execFileSync('/usr/bin/security', ['delete-generic-password', '-s', 'CodexUsageMonitor', '-a', account], { stdio:'ignore' })
+    })
+  }
+  const env: Record<string,string> = mac ? { HOME:root } : { LOCALAPPDATA:root, SystemRoot:process.env.SystemRoot! }
+  return { dir, env, store:new AccountStore(dir) }
+}
 
 test.runIf(process.platform === 'win32')('current user DPAPI round-trip', async () => {
   const sample = '模拟会话/fixture-123'
@@ -31,7 +49,7 @@ test('packaged server opens globally and in threads, protects app tools and laun
   try {
     await client.connect(new StdioClientTransport({
       command:spec.command, cwd:resolve(root,spec.cwd), args:spec.args,
-      env:{ LOCALAPPDATA:join(tmpdir(),randomUUID()) }
+      env:{ HOME:join(tmpdir(),randomUUID()), LOCALAPPDATA:join(tmpdir(),randomUUID()) }
     }))
     const { tools } = await client.listTools()
     const show = tools.find(t => t.name === 'show_monitor')
@@ -66,9 +84,8 @@ test('packaged server opens globally and in threads, protects app tools and laun
   } finally { await client.close() }
 },15000)
 
-test.runIf(process.platform === 'win32')('packaged server restores encrypted session, changes groups and signs out', async () => {
-  const root = resolve('artifacts/fixture-' + randomUUID())
-  const store = new AccountStore(join(root, 'CodexUsageMonitor'))
+test.runIf(supported)('packaged server restores encrypted session, changes groups and signs out', async () => {
+  const { dir, env, store } = fixture()
   let release!: () => void
   const delayed = new Promise<void>(resolve => { release = resolve })
   let summaryCalls = 0
@@ -98,9 +115,7 @@ test.runIf(process.platform === 'win32')('packaged server restores encrypted ses
     const session = JSON.stringify({root:address,cookie:'cpr_admin_session=fake',expiresAt:'2099-01-01T00:00:00Z'})
     await store.save({provider:'codex-proxy-rs',username:'fixture',address,session})
     await client.connect(new StdioClientTransport({
-      command:process.execPath, args:[resolve('plugins/usage-monitor/server.cjs')], env:{
-        LOCALAPPDATA:root, SystemRoot:process.env.SystemRoot!
-      }
+      command:process.execPath, args:[resolve('plugins/usage-monitor/server.cjs')], env
     }))
     const partial = await client.callTool({name:'read_monitor',arguments:{remaining:0}})
     expect(partial._meta?.panel).toMatchObject({snapshot:{pending:expect.arrayContaining(['rate'])}})
@@ -125,7 +140,7 @@ test.runIf(process.platform === 'win32')('packaged server restores encrypted ses
     expect(await store.readSnapshot(account)).toMatchObject({usage:{data:{requests:42}}})
     expect(await store.readSnapshot({...account,username:'another'})).toBeUndefined()
     expect(await store.readSnapshot({...account,session:'another'})).toBeUndefined()
-    const cache = await readFile(join(root, 'CodexUsageMonitor', `snapshot-${account.id}.dat`))
+    const cache = await readFile(join(dir, `snapshot-${account.id}.dat`))
     expect(cache.includes('totalTokens')).toBe(false)
     const invalid = await client.callTool({name:'read_monitor',arguments:{remaining:4}})
     expect(invalid.isError).toBe(true)
@@ -135,7 +150,7 @@ test.runIf(process.platform === 'win32')('packaged server restores encrypted ses
     try {
       await reopened.connect(new StdioClientTransport({
         command:process.execPath, args:[resolve('plugins/usage-monitor/server.cjs')],
-        env:{ LOCALAPPDATA:root, SystemRoot:process.env.SystemRoot! }
+        env
       }))
       const cached = await reopened.callTool({name:'read_monitor',arguments:{remaining:0}})
       expect(cached._meta?.panel).toMatchObject({account:{group:'two'},snapshot:{
@@ -157,10 +172,8 @@ test.runIf(process.platform === 'win32')('packaged server restores encrypted ses
   }
 }, githubActions ? 60_000 : 20_000)
 
-test.runIf(process.platform === 'win32')('multi-account switching, global sync, legacy migration, isolated caches and concurrent updates', async () => {
-  const root = resolve('artifacts/multi-' + randomUUID())
-  const storeDir = join(root, 'CodexUsageMonitor')
-  const store = new AccountStore(storeDir)
+test.runIf(supported)('multi-account switching, global sync, legacy migration, isolated caches and concurrent updates', async () => {
+  const { dir:storeDir, env:spawnEnv, store } = fixture()
   let expiredCookie = ''
   const requests: string[] = []
   const http = createServer((req, res) => {
@@ -195,12 +208,16 @@ test.runIf(process.platform === 'win32')('multi-account switching, global sync, 
     const aliceSession = JSON.stringify({ root: address, cookie: 'cpr_admin_session=alice', expiresAt: '2099-01-01T00:00:00Z' })
     const bobSession = JSON.stringify({ root: address, cookie: 'cpr_admin_session=bob', expiresAt: '2099-01-01T00:00:00Z' })
 
-    // Simulate legacy v1 single-account file written before multi-account upgrade.
-    const { mkdir, writeFile } = await import('node:fs/promises')
-    await mkdir(storeDir, { recursive: true })
-    await writeFile(join(storeDir, 'account.dat'), await seal(JSON.stringify({
+    const alice = {
       provider: 'codex-proxy-rs', username: 'alice', address, session: aliceSession, group: 'a2'
-    })))
+    }
+    if (mac) await store.save(alice)
+    else {
+      // Simulate legacy Windows v1 single-account file written before multi-account upgrade.
+      const { mkdir, writeFile } = await import('node:fs/promises')
+      await mkdir(storeDir, { recursive: true })
+      await writeFile(join(storeDir, 'account.dat'), await seal(JSON.stringify(alice)))
+    }
     const migrated = await store.readState()
     const aliceId = accountId('codex-proxy-rs', address, 'alice')
     const bobId = accountId('codex-proxy-rs', address, 'bob')
@@ -220,7 +237,6 @@ test.runIf(process.platform === 'win32')('multi-account switching, global sync, 
     expect(afterConcurrent.accounts.find(a => a.id === aliceId)?.group).toBe('a1')
     expect(afterConcurrent.accounts.find(a => a.id === bobId)?.group).toBe('b2')
 
-    const spawnEnv = { LOCALAPPDATA: root, SystemRoot: process.env.SystemRoot! }
     await clientA.connect(new StdioClientTransport({
       command: process.execPath, args: [resolve('plugins/usage-monitor/server.cjs')], env: spawnEnv
     }))
