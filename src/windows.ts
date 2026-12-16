@@ -20,7 +20,7 @@ function run(script: string, input: string): Promise<string> {
   })
 }
 
-export async function passwordPrompt(address: string, username: string) {
+export async function passwordPrompt(address: string, username: string, autoLogin = false) {
   const result = await run(String.raw`
     Add-Type -AssemblyName PresentationFramework
     $dark = $false
@@ -65,7 +65,8 @@ export async function passwordPrompt(address: string, username: string) {
     [void]$p.Children.Add($ok)
     $w.Add_ContentRendered({ [void]$box.Focus() })
     if ($w.ShowDialog()) { [Console]::Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($box.Password))) }
-  `, '确认登录地址和账号后输入密码\n' + address + '\n' + username + '\n密码仅用于本次登录。')
+  `, '确认登录地址和账号后输入密码\n' + address + '\n' + username + '\n' +
+    (autoLogin ? '登录成功后将在本机加密保存密码，用于自动登录。' : '密码仅用于本次登录。'))
   return Buffer.from(result, 'base64').toString()
 }
 

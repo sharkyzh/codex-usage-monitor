@@ -15,42 +15,83 @@ const uri = 'ui://usage-monitor/today.html'
 const html = readFileSync(join(__dirname, 'panel.html'), 'utf8')
 const store = new AccountStore()
 const sources = Array.from(providers, ([id, p]) => ({ id, name: p.name }))
-const monitors = new Map<string, { account: Account, monitor: Monitor, savedAt: number }>()
+const monitors = new Map<string, { session: string, monitor: Monitor, savedAt: number }>()
 function adapter(id: string) {
   const provider = providers.get(id)
   if (!provider) throw new MonitorError('invalid')
   return provider
 }
-function summary({ id, username, address, provider, group }: Account): AccountSummary {
-  return { id, username, address, provider, ...(group ? { group } : {}) }
+function summary({ id, username, address, provider, group, password }: Account): AccountSummary {
+  return { id, username, address, provider, autoLogin: !!password, ...(group ? { group } : {}) }
 }
 function pruneMonitors(accounts: Account[]) {
   const byId = new Map(accounts.map(a => [a.id, a]))
   for (const [id, entry] of monitors) {
     const current = byId.get(id)
-    if (!current || current.session !== entry.account.session) monitors.delete(id)
+    if (!current || current.session !== entry.session) monitors.delete(id)
   }
 }
 
 async function state(force = false, remaining?: number): Promise<PanelState> {
-  const { activeId, accounts } = await store.readState()
+  let { activeId, accounts } = await store.readState()
   pruneMonitors(accounts)
-  const account = activeId ? accounts.find(a => a.id === activeId) : undefined
+  let account = accounts.find(a => a.id === activeId)
   if (!account) return { sources }
-  return { sources, account: summary(account), accounts: accounts.map(summary),
-    ...await readAccount(account, 'all', force, remaining) }
+  const result = await readAccount(account, 'all', force, remaining)
+  if (result.error && account.password) {
+    accounts = (await store.readState()).accounts
+    account = accounts.find(a => a.id === activeId)
+    if (!account) return { sources }
+  }
+  return { sources, account: summary(account), accounts: accounts.map(summary), ...result }
+}
+
+async function renew(account: Account) {
+  // A different panel may have signed out, forgotten the password or signed in
+  // again while the expired request was in flight.
+  const current = (await store.readState()).accounts.find(a => a.id === account.id)
+  if (!current) throw new MonitorError('expired')
+  if (current.session !== account.session) return current
+  const { id, address, provider, username, password } = account
+  if (!password || current.password !== password) throw new MonitorError('expired')
+  let session: string
+  try {
+    session = await adapter(provider).login(address, username, async root => {
+      if (root !== address) throw new MonitorError('address')
+      return password
+    })
+  } catch (e) {
+    // Stop retrying rejected credentials, but keep them across temporary outages.
+    if (['expired', 'forbidden'].includes(problemOf(e))) {
+      await store.updateLogin(id, { previous: account, forget: true })
+    }
+    throw e
+  }
+  return store.updateLogin(id, { previous: account, session })
 }
 
 async function readAccount(account: Account, scope: 'all' | 'usage' | 'quotas', force = false, remaining?: number) {
+  const first = await readSnapshot(account, scope, force, remaining)
+  if (first.error !== 'expired' || !account.password) return first
+  try {
+    const renewed = await renew(account)
+    // Wait for all requested metrics so a second 401 cannot restart login on a panel poll.
+    const retry = await readSnapshot(renewed, scope, true)
+    if (retry.error === 'expired' && renewed.password) {
+      await store.updateLogin(renewed.id, { previous: renewed, forget: true })
+    }
+    return retry
+  } catch (e) { return { error: problemOf(e) } }
+}
+
+async function readSnapshot(account: Account, scope: 'all' | 'usage' | 'quotas', force: boolean, remaining?: number) {
   try {
     let current = monitors.get(account.id)
-    if (!current) {
+    if (!current || current.session !== account.session) {
       const source = adapter(account.provider).connect(account.session)
       const cached = await store.readSnapshot(account)
-      current = { account, monitor: new Monitor(source, cached), savedAt: 0 }
+      current = { session: account.session, monitor: new Monitor(source, cached), savedAt: 0 }
       monitors.set(account.id, current)
-    } else {
-      current.account = account
     }
     const snapshot = await current.monitor.read(force, Date.now(), remaining, scope)
     const newest = Math.max(snapshot.usage.at ?? 0, snapshot.quotas.at ?? 0, snapshot.rate?.at ?? 0)
@@ -95,15 +136,18 @@ registerAppTool(server, 'read_monitor', {
 const field = z.string().trim().min(1).max(256).regex(/^[^\p{Cc}\p{Cf}]+$/u)
 const accountIdField = z.string().regex(/^[0-9a-f]{16}$/)
 registerAppTool(server, 'connect_account', {
-  title: '打开本机密码框并登录', inputSchema: { provider: field, address: field, username: field },
+  title: '打开本机密码框并登录', inputSchema: { provider: field, address: field, username: field, autoLogin: z.boolean().optional() },
   annotations: { readOnlyHint: false, destructiveHint: false }, _meta: appOnly
-}, ({ provider, address, username }) => respond(async () => {
+}, ({ provider, address, username, autoLogin = false }) => respond(async () => {
   let verifiedAddress = address
-  const session = await adapter(provider).login(address, username, root => {
+  let password: string | undefined
+  const session = await adapter(provider).login(address, username, async root => {
     verifiedAddress = root
-    return passwordPrompt(root, username)
+    const entered = await passwordPrompt(root, username, autoLogin)
+    if (autoLogin) password = entered
+    return entered
   })
-  await store.upsert({ provider, username, address: verifiedAddress, session })
+  await store.upsert({ provider, username, address: verifiedAddress, session, password })
   return state(false, 0)
 }))
 
@@ -124,19 +168,24 @@ registerAppTool(server, 'select_group', {
   const account = activeId ? accounts.find(a => a.id === activeId) : undefined
   if (!account) throw new MonitorError('expired')
   if (accountId && account.id !== accountId) return state(false, 0)
-  const entry = monitors.get(account.id)
-  if (!entry) throw new MonitorError('expired')
-  const snapshot = await entry.monitor.read()
+  const { snapshot, error } = await readAccount(account, 'quotas')
+  if (!snapshot) throw new MonitorError(error)
   if (!snapshot.quotas.data?.some(q => q.id === id)) throw new MonitorError('invalid')
   await store.setGroup(account.id, id)
-  entry.account = { ...account, group: id }
   return state()
 }))
 
 registerAppTool(server, 'disconnect_account', {
-  title: '清除本机会话', inputSchema: { id: accountIdField.optional(), all: z.boolean().optional() },
+  title: '清除本机登录信息', inputSchema: {
+    id: accountIdField.optional(), all: z.boolean().optional(), forgetOnly: z.boolean().optional()
+  },
   annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }, _meta: appOnly
-}, ({ id, all }) => respond(async () => {
+}, ({ id, all, forgetOnly }) => respond(async () => {
+  if (forgetOnly) {
+    if (!id || all) throw new MonitorError('invalid')
+    await store.updateLogin(id, { forget: true })
+    return state(false, 0)
+  }
   const next = await store.remove(all || !id ? undefined : id)
   pruneMonitors(next.accounts)
   if (!next.activeId) return { sources }

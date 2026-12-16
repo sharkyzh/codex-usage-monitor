@@ -52,11 +52,11 @@ try {
           return
         }
         if (params.name === 'connect_account') {
-          const { provider, address, username } = params.arguments
+          const { provider, address, username, autoLogin } = params.arguments
           const accId = makeId(provider, address, username)
           const existing = window.accounts.find(a => a.id === accId)
-          if (existing) Object.assign(existing, { address, username })
-          else window.accounts.push({ id: accId, provider, address, username, group: 'pro' })
+          if (existing) Object.assign(existing, { address, username, autoLogin })
+          else window.accounts.push({ id: accId, provider, address, username, autoLogin, group: 'pro' })
           window.activeId = accId
         }
         if (params.name === 'switch_account') {
@@ -64,7 +64,9 @@ try {
         }
         if (params.name === 'disconnect_account') {
           const targetId = params.arguments?.id
-          if (params.arguments?.all || !targetId) {
+          if (params.arguments?.forgetOnly) {
+            window.accounts.find(a => a.id === targetId).autoLogin = false
+          } else if (params.arguments?.all || !targetId) {
             window.accounts = []
             window.activeId = ''
           } else {
@@ -152,11 +154,16 @@ try {
   assert.ok(await el('#clearAccount').isHidden())
   assert.ok(await el('#provider').isHidden())
   assert.equal(await el('#providerName').innerText(),'Codex Proxy RS')
+  assert.equal(await el('#autoLogin').isChecked(),false)
   await el('main').screenshot({path:'artifacts/account.png'})
   await el('#address').fill('https://test.invalid')
   await el('#username').fill('demo')
+  await el('#autoLogin').check()
   await el('#login').click()
   await el('#stats').waitFor()
+  assert.deepEqual(await page.evaluate(() => calls.find(c => c.name === 'connect_account').arguments), {
+    provider:'codex-proxy-rs', address:'https://test.invalid', username:'demo', autoLogin:true
+  })
   assert.equal(await frame.title(),'$32.68 · 65%')
   assert.equal(await el('#cache').innerText(),'86.5%')
   assert.equal(await el('#cache').getAttribute('title'),'86.5%')
@@ -554,6 +561,7 @@ try {
   assert.equal(await el('#accountName').innerText(),'demo')
   assert.equal(await el('#accountSource').innerText(),'Codex Proxy RS')
   assert.equal(await el('#accountAddress').innerText(),'https://test.invalid')
+  assert.match(await el('#manageLogin').innerText(),/忘记密码/)
   assert.equal(await el('#logout').innerText(),'退出登录')
   assert.ok(await el('#savedAccountsSection').isHidden())
   assert.ok(await el('#logoutAll').isHidden())
@@ -576,10 +584,21 @@ try {
   await el('#menuAddAccount').click()
   assert.equal(await el('#address').inputValue(),'https://test.invalid')
   assert.equal(await el('#username').inputValue(),'')
+  assert.equal(await el('#autoLogin').isChecked(),false)
   assert.ok(await el('#backSettings').isVisible())
   await page.screenshot({path:'artifacts/switch-account.png'})
   await el('#backSettings').click()
   assert.ok(await el('#accountSummary').isVisible())
+  await el('#manageLogin').click()
+  await el('dialog').waitFor({state:'hidden'})
+  assert.equal(await page.evaluate(() => window.accounts[0].autoLogin),false)
+  await el('#settings').click()
+  await el('#menuManageAccount').click()
+  await el('#manageLogin').click()
+  await el('dialog').waitFor({state:'hidden'})
+  assert.equal(await page.evaluate(() => window.accounts[0].autoLogin),true)
+  await el('#settings').click()
+  await el('#menuManageAccount').click()
   await el('#switchAccount').click()
   await el('#username').fill('another')
   await page.evaluate(() => window.actionError='cancelled')
@@ -637,7 +656,7 @@ try {
   await el('#logout').click()
   await el('#cancelLogout').click()
   assert.ok(await el('#accountSummary').isVisible())
-  assert.ok(await page.evaluate(() => !calls.some(c => c.name === 'disconnect_account')))
+  assert.ok(await page.evaluate(() => !calls.some(c => c.name === 'disconnect_account' && !c.arguments.forgetOnly)))
   await el('#logout').click()
   await page.evaluate(() => window.actionError='storage')
   await el('#confirmLogout').click()
@@ -661,6 +680,7 @@ try {
   assert.ok(await el('main > form').isVisible())
   assert.equal(await el('#username').inputValue(),'')
   assert.equal(await el('#address').inputValue(),'')
+  assert.equal(await el('#autoLogin').isChecked(),false)
   assert.equal(await frame.title(),'今日用量')
   await page.evaluate(() => { window.accountCosts=null; window.expired=true })
   await el('#address').fill('https://test.invalid')

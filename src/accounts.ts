@@ -9,7 +9,9 @@ import * as macos from './macos'
 const credentials = process.platform === 'darwin' ? macos : windows
 export const passwordPrompt = credentials.passwordPrompt
 
-export type Account = { id: string, provider: string, username: string, address: string, session: string, group?: string }
+export type Account = {
+  id: string, provider: string, username: string, address: string, session: string, group?: string, password?: string
+}
 export type AccountInput = Omit<Account, 'id'> & { id?: string }
 export type AccountState = { activeId: string | null, accounts: Account[] }
 
@@ -40,7 +42,11 @@ function parseAccount(raw: unknown): Account {
   const id = typeof item.id === 'string' && validId.test(item.id)
     ? item.id : accountId(item.provider, item.address, item.username)
   const group = typeof item.group === 'string' && item.group ? item.group : undefined
-  return { id, provider: item.provider, username: item.username, address: item.address, session: item.session, ...(group ? { group } : {}) }
+  return {
+    id, provider: item.provider, username: item.username, address: item.address, session: item.session,
+    ...(group ? { group } : {}),
+    ...(typeof item.password === 'string' && item.password ? { password: item.password } : {})
+  }
 }
 
 function parseState(raw: unknown): AccountState {
@@ -198,7 +204,8 @@ export class AccountStore {
       const group = input.group ?? existing?.group
       const nextAccount: Account = {
         id, provider: input.provider, username: input.username, address: input.address, session: input.session,
-        ...(group ? { group } : {})
+        ...(group ? { group } : {}),
+        ...(input.password ? { password: input.password } : {})
       }
       const accounts = existing
         ? current.accounts.map(a => a.id === id ? nextAccount : a)
@@ -207,6 +214,25 @@ export class AccountStore {
       await this.writeState(next)
       if (existing && existing.session !== nextAccount.session) await this.clearSnapshot(existing)
       return next
+    })
+  }
+
+  // A delayed login must not revive a removed account or undo a manual change.
+  async updateLogin(id: string, change: { previous: Account, session: string } | { previous?: Account, forget: true }) {
+    return this.withLock(async () => {
+      const current = await this.readState()
+      const account = current.accounts.find(a => a.id === id)
+      if (!account) throw new MonitorError('expired')
+      const { previous } = change
+      if (previous && (previous.session !== account.session || previous.password !== account.password)) {
+        return account
+      }
+      const updated = { ...account }
+      if ('forget' in change) delete updated.password
+      else updated.session = change.session
+      await this.writeState({ ...current, accounts: current.accounts.map(a => a.id === id ? updated : a) })
+      if (updated.session !== account.session) await this.clearSnapshot(account)
+      return updated
     })
   }
 

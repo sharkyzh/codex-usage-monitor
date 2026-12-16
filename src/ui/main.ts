@@ -463,6 +463,7 @@ function configure(state: PanelState, adding = false) {
   byId('providerName').textContent = sources[0]?.name ?? ''
   input('address').value = account?.address ?? ''
   input('username').value = adding ? '' : account?.username ?? ''
+  input('autoLogin').checked = !adding && !!account?.autoLogin
   byId('backSettings').hidden = !adding
   byId('clearAccount').hidden = adding || !account
   byId('clearAccount').textContent = savedAccounts(state).length > 1 ? '移除此账号' : '退出登录'
@@ -527,8 +528,8 @@ function showSettings(view: 'accountSummary' | 'switchForm' | 'logoutPrompt',
     byId('accountName').textContent = account.username
     byId('accountCopy').textContent = ''
     const signedIn = byId('signedIn')
-    if (!current.snapshot && current.error === 'expired') {
-      signedIn.textContent = '已过期'
+    if (!current.snapshot && current.error) {
+      signedIn.textContent = current.error === 'expired' ? '已过期' : '未连接'
       signedIn.dataset.state = 'expired'
     } else {
       signedIn.textContent = '已登录'
@@ -536,6 +537,7 @@ function showSettings(view: 'accountSummary' | 'switchForm' | 'logoutPrompt',
     }
     byId('accountSource').textContent = sources.find(p => p.id === account.provider)?.name ?? account.provider
     byId('accountAddress').textContent = account.address
+    byId('manageLogin').textContent = account.autoLogin ? '已开启 · 忘记密码' : '记住密码并开启'
     renderSavedAccounts(accounts, account.id)
     byId('logout').textContent = accounts.length > 1 ? '退出当前账号' : '退出登录'
     byId('logoutAll').hidden = accounts.length < 2
@@ -598,6 +600,7 @@ async function run(name = 'read_monitor', args: Record<string,unknown> = {}, bac
   if (dialog.open) dialogMessage(
     name === 'connect_account' ? '请在系统密码框中登录…'
       : name === 'switch_account' ? '正在切换账号…'
+      : args.forgetOnly ? '正在清除已保存的密码…'
       : '正在退出登录…'
   )
   else {
@@ -608,7 +611,7 @@ async function run(name = 'read_monitor', args: Record<string,unknown> = {}, bac
       true
     )
   }
-  const actions = document.querySelectorAll<HTMLButtonElement>('header button:not(.picker button), #retry, form button, dialog button')
+  const actions = document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('header button:not(.picker button), #retry, form button, form input, dialog button')
   actions.forEach(b => b.disabled = true)
   groups.disabled = true
   if (name === 'select_group' && current?.snapshot && groups.selectedOptions.length) {
@@ -780,6 +783,13 @@ document.addEventListener('pointerdown', dismissAccountMenu)
 document.addEventListener('focusin', dismissAccountMenu)
 byId('menuAddAccount').onclick = () => showSettings('switchForm')
 byId('menuManageAccount').onclick = () => showSettings('accountSummary')
+byId('manageLogin').onclick = () => {
+  const account = current?.account
+  if (!account) return
+  const { id, provider, address, username, autoLogin } = account
+  if (autoLogin) void run('disconnect_account', { id, forgetOnly:true })
+  else void run('connect_account', { provider, address, username, autoLogin: true })
+}
 byId('switchAccount').onclick = () => showSettings('switchForm')
 byId('backSettings').onclick = () => {
   showSettings('accountSummary')
@@ -805,10 +815,15 @@ dialog.onclick = e => {
   if (!busy && e.target === dialog) closeSettings(true)
 }
 groups.onchange = () => run('select_group', { id:groups.value, ...(current?.account?.id ? { accountId: current.account.id } : {}) })
+form.oninput = e => {
+  if (current?.account?.autoLogin && !dialog.open && e.target !== input('autoLogin')) {
+    input('autoLogin').checked = false
+  }
+}
 form.onsubmit = e => {
   e.preventDefault()
   void run('connect_account', { provider:select('provider').value, address:input('address').value.trim(),
-    username:input('username').value.trim() })
+    username:input('username').value.trim(), autoLogin:input('autoLogin').checked })
 }
 document.onvisibilitychange = () => {
   if (!document.hidden && !dialog.open && accountMenu.hidden && form.hidden) void run('read_monitor', {}, true)

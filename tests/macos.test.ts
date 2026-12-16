@@ -27,6 +27,9 @@ test('native dialog keeps account details out of argv, preserves password whites
   const { file, args, input } = calls.at(-1)!
   expect(file).toBe('/usr/bin/osascript')
   expect(input).toContain('https://test.invalid\nfixture-user')
+  expect(input).toContain('密码仅用于本次登录')
+  expect(await passwordPrompt('https://test.invalid', 'fixture-user', true)).toBe(password)
+  expect(calls.at(-1)!.input).toContain('加密保存密码')
   expect(args.join(' ')).not.toMatch(/test\.invalid|fixture-user/)
   expect(args[1]).toContain('hidden answer')
   if (process.platform === 'darwin') {

@@ -12,10 +12,15 @@ import { test, expect, onTestFinished } from 'vitest'
 import { AccountStore, accountId } from '../src/accounts'
 import { seal, unseal } from '../src/windows'
 
-// Each DPAPI operation starts Windows PowerShell, which can be slow on hosted runners.
 const githubActions = process.env.GITHUB_ACTIONS === 'true'
 const mac = process.platform === 'darwin'
 const supported = mac || process.platform === 'win32'
+
+// Each DPAPI call starts a fresh PowerShell process. Allow up to 30s per
+// server-side launch on Windows runners, plus time for fixture I/O and MCP.
+const windowsActions = githubActions && process.platform === 'win32'
+const sessionTimeout = windowsActions ? 120_000 : githubActions ? 60_000 : 20_000
+const multiAccountTimeout = windowsActions ? 240_000 : githubActions ? 90_000 : 25_000
 
 function fixture() {
   const root = resolve('artifacts/fixture-' + randomUUID())
@@ -170,7 +175,134 @@ test.runIf(supported)('packaged server restores encrypted session, changes group
     await client.close()
     http.close()
   }
-}, githubActions ? 60_000 : 20_000)
+}, sessionTimeout)
+
+test.runIf(supported)('remembered credentials restore only the expired account and stop on rejection or opt-out', async () => {
+  const { dir, env, store } = fixture()
+  const password = '  模拟密码-' + randomUUID() + '  '
+  const expiresAt = '2099-01-01T00:00:00Z'
+  let logins = 0
+  let loginStatus = 200
+  let cookie = ''
+  let forgetBeforeReply = false
+  let rejectNewSession = false
+  const http = createServer(async (req, res) => {
+    if (req.url === '/api/admin/auth/login') {
+      logins++
+      let body = ''
+      for await (const chunk of req) body += chunk
+      const input = JSON.parse(body)
+      if (req.method !== 'POST' || input.username !== 'demo' || input.password !== password) {
+        res.writeHead(401).end('{}')
+        return
+      }
+      if (loginStatus !== 200) {
+        res.writeHead(loginStatus).end('{}')
+        return
+      }
+      cookie = 'cpr_admin_session=' + randomUUID()
+      res.setHeader('Set-Cookie', cookie + '; HttpOnly')
+      res.end(JSON.stringify({ code: 200, data: { expiresAt } }))
+      return
+    }
+    if (forgetBeforeReply) {
+      forgetBeforeReply = false
+      await store.updateLogin((await store.read())!.id, { forget:true })
+    }
+    if (rejectNewSession || req.headers.cookie !== cookie) {
+      res.writeHead(401).end('{}')
+      return
+    }
+    const data = req.url?.includes('groups') ? [{ id:'team', name:'team', enabled:true }]
+      : req.url?.includes('summary') ? { totalCostUsd:1, totalTokens:123, totalRequests:4 }
+      : { cost:{ cachedTokenRate:.5 } }
+    res.end(JSON.stringify({ code:200, data }))
+  })
+  http.listen(0, '127.0.0.1')
+  await once(http, 'listening')
+  const client = new Client({ name:'auto-login', version:'1' })
+  try {
+    const address = 'http://127.0.0.1:' + (http.address() as AddressInfo).port
+    const provider = 'codex-proxy-rs'
+    const id = accountId(provider, address, 'demo')
+    const session = JSON.stringify({ root:address, cookie:'cpr_admin_session=old', expiresAt:'2000-01-01T00:00:00Z' })
+    const saved = { provider, address, username:'demo', session, password, group:'team' }
+    await store.upsert(saved)
+    await store.upsert({ provider, address, username:'other', session })
+    expect(await readFile(join(dir, 'account.dat'), 'utf8')).not.toContain(password)
+    await client.connect(new StdioClientTransport({
+      command:process.execPath, args:[resolve('plugins/usage-monitor/server.cjs')], env
+    }))
+    const call = async (name: string, args = {}) => {
+      const result = await client.callTool({ name, arguments:args })
+      expect(JSON.stringify(result)).not.toContain(password)
+      expect(JSON.stringify(result)).not.toMatch(/cpr_admin_session|"password"/)
+      return result
+    }
+    const quotas = await call('get_quotas', { allAccounts:true })
+    expect(quotas.structuredContent).toMatchObject({ accounts:[
+      { accountId:id, selectedGroupId:'team', error:null }, { error:'expired' }
+    ] })
+    expect(logins).toBe(1)
+    expect((await store.read())?.username).toBe('other')
+    const restored = (await store.readState()).accounts.find(a => a.id === id)!
+    expect(JSON.parse(restored.session).cookie).toBe(cookie)
+    expect(restored.group).toBe('team')
+    await call('set_active_account', { accountId:id })
+    cookie = ''
+    let refreshed = await call('read_monitor', { force:true, remaining:0 })
+    for (let i = 0; i < 3; i++) {
+      const panel = refreshed._meta?.panel as { snapshot?: { pending?: string[] } }
+      if (!panel.snapshot?.pending?.length) break
+      refreshed = await call('read_monitor', { remaining:panel.snapshot.pending.length })
+    }
+    expect(refreshed._meta?.panel).toMatchObject({
+      account:{ autoLogin:true, group:'team' }, snapshot:{ usage:{ data:{ totalTokens:123 } } }
+    })
+    expect(logins).toBe(2)
+    for (const args of [{ forgetOnly:true }, { id, all:true, forgetOnly:true }]) {
+      expect((await call('disconnect_account', args))._meta?.panel).toMatchObject({ error:'invalid' })
+    }
+    const forgotten = await call('disconnect_account', { id, forgetOnly:true })
+    expect(forgotten._meta?.panel).toMatchObject({ account:{ autoLogin:false }, snapshot:{ usage:{ data:{ requests:4 } } } })
+    expect((await store.read())?.password).toBeUndefined()
+    cookie = ''
+    expect((await call('get_today_usage', { force:true })).structuredContent).toEqual({ error:'expired' })
+    expect(logins).toBe(2)
+
+    await store.upsert(saved)
+    loginStatus = 429
+    expect((await call('get_today_usage')).structuredContent).toEqual({ error:'busy' })
+    expect((await store.read())?.password).toBe(password)
+    loginStatus = 401
+    expect((await call('read_monitor'))._meta?.panel).toMatchObject({ account:{ autoLogin:false }, error:'expired' })
+    expect((await store.read())?.password).toBeUndefined()
+    expect((await call('get_today_usage')).structuredContent).toEqual({ error:'expired' })
+    expect(logins).toBe(4)
+
+    // Another panel forgets the password before the expired request completes.
+    await store.upsert({ ...saved, session:restored.session })
+    loginStatus = 200
+    forgetBeforeReply = true
+    expect((await call('get_quotas')).structuredContent).toMatchObject({ error:'expired' })
+    expect(forgetBeforeReply).toBe(false)
+    expect(logins).toBe(4)
+
+    // A successful login followed by another 401 must not start a retry loop.
+    await store.upsert(saved)
+    rejectNewSession = true
+    expect((await call('read_monitor', { remaining:0 }))._meta?.panel)
+      .toMatchObject({ account:{ autoLogin:false }, error:'expired' })
+    expect((await call('read_monitor'))._meta?.panel).toMatchObject({ error:'expired' })
+    expect(logins).toBe(5)
+    await store.upsert(saved)
+    await call('disconnect_account', { all:true })
+    expect((await store.readState()).accounts).toEqual([])
+  } finally {
+    await client.close()
+    http.close()
+  }
+}, multiAccountTimeout)
 
 test.runIf(supported)('multi-account switching, global sync, legacy migration, isolated caches and concurrent updates', async () => {
   const { dir:storeDir, env:spawnEnv, store } = fixture()
@@ -346,4 +478,4 @@ test.runIf(supported)('multi-account switching, global sync, legacy migration, i
     await clientB.close()
     http.close()
   }
-}, githubActions ? 90_000 : 25_000)
+}, multiAccountTimeout)

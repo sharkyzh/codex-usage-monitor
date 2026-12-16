@@ -36,8 +36,9 @@ const dialog = `
   end try
 `
 
-export async function passwordPrompt(address: string, username: string) {
-  const prompt = '确认登录地址和账号后输入密码\n' + address + '\n' + username + '\n密码仅用于本次登录。'
+export async function passwordPrompt(address: string, username: string, autoLogin = false) {
+  const prompt = '确认登录地址和账号后输入密码\n' + address + '\n' + username + '\n' +
+    (autoLogin ? '登录成功后将在本机加密保存密码，用于自动登录。' : '密码仅用于本次登录。')
   const result = await run('/usr/bin/osascript', ['-e', dialog], prompt, 125_000)
   return Buffer.from(result, 'base64').toString()
 }

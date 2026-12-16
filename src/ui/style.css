@@ -269,7 +269,10 @@ main>form{padding:var(--pad);max-width:480px;margin:20px auto 0}
 label{display:grid;gap:6px}
 form input,form select{border-color:light-dark(color-mix(in srgb,var(--ink) 50%,var(--base)),color-mix(in srgb,var(--ink) 38%,var(--base)))}
 #providerName{font-weight:600}
-#addressHelp{margin-top:-12px}
+#addressHelp,#loginHelp{margin-top:-12px}
+.remember{display:flex;align-items:center;gap:8px;cursor:pointer}
+#autoLogin{width:16px;height:16px;flex:none;margin:0;padding:0;accent-color:var(--accent);cursor:pointer}
+#manageLogin{color:var(--accent);padding:3px 6px}
 .form-actions{display:flex;gap:10px}
 .form-actions #login{flex:1}
 .form-actions #backSettings{flex:none;padding-inline:16px}

@@ -5,6 +5,7 @@ export interface AccountSummary {
   username: string
   address: string
   provider: string
+  autoLogin: boolean
   group?: string
 }
 

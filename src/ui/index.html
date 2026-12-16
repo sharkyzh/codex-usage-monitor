@@ -253,7 +253,8 @@
       <label>服务根地址<input id="address" type="url" placeholder="https://proxy.example.com" required maxlength="256" aria-describedby="addressHelp"></label>
       <p id="addressHelp" class="note">请填写服务根地址，省略 /api/v1 和查询参数。</p>
       <label>用户名<input id="username" autocomplete="username" required maxlength="256"></label>
-      <p class="note">下一步在系统密码框中登录。仅在本机加密保存会话。</p>
+      <label class="remember"><input id="autoLogin" type="checkbox" autocomplete="off" aria-describedby="loginHelp">记住密码并自动登录</label>
+      <p id="loginHelp" class="note">下一步在系统密码框中输入密码。勾选后，密码将在本机加密保存，供会话过期时自动登录。</p>
       <div class="form-actions">
         <button id="backSettings" type="button" hidden>返回</button>
         <button id="login" class="primary">继续登录</button>
@@ -282,6 +283,7 @@
             <dd id="accountSource"></dd>
             <dt>服务地址</dt>
             <dd id="accountAddress"></dd>
+            <dt class="line">自动登录<button id="manageLogin" class="subtle" type="button"></button></dt>
           </dl>
           <div id="savedAccountsSection" hidden>
             <div class="line saved-head">
