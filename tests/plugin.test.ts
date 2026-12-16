@@ -21,6 +21,10 @@ const supported = mac || process.platform === 'win32'
 const windowsActions = githubActions && process.platform === 'win32'
 const sessionTimeout = windowsActions ? 120_000 : githubActions ? 60_000 : 20_000
 const multiAccountTimeout = windowsActions ? 240_000 : githubActions ? 90_000 : 25_000
+// Credential recovery needs 12 server-side launches across the test, including
+// three in one MCP request when a renewed session is rejected (unseal, seal, forget).
+const credentialsTimeout = windowsActions ? 420_000 : multiAccountTimeout
+const credentialsRequestOptions = windowsActions ? { timeout:120_000 } : undefined
 
 function fixture() {
   const root = resolve('artifacts/fixture-' + randomUUID())
@@ -234,7 +238,7 @@ test.runIf(supported)('remembered credentials restore only the expired account a
       command:process.execPath, args:[resolve('plugins/usage-monitor/server.cjs')], env
     }))
     const call = async (name: string, args = {}) => {
-      const result = await client.callTool({ name, arguments:args })
+      const result = await client.callTool({ name, arguments:args }, undefined, credentialsRequestOptions)
       expect(JSON.stringify(result)).not.toContain(password)
       expect(JSON.stringify(result)).not.toMatch(/cpr_admin_session|"password"/)
       return result
@@ -302,7 +306,7 @@ test.runIf(supported)('remembered credentials restore only the expired account a
     await client.close()
     http.close()
   }
-}, multiAccountTimeout)
+}, credentialsTimeout)
 
 test.runIf(supported)('multi-account switching, global sync, legacy migration, isolated caches and concurrent updates', async () => {
   const { dir:storeDir, env:spawnEnv, store } = fixture()
