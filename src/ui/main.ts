@@ -2,6 +2,7 @@ import { App } from '@modelcontextprotocol/ext-apps'
 import { version } from '../../package.json'
 import { limiting, midnight, quotaPace, shanghaiDay, type PaceMode, type Problem, type QuotaPace, type QuotaWindow, type Snapshot } from '../core'
 import type { AccountSummary, PanelState } from '../panel'
+import { setupAnalysis } from './analysis'
 
 const app = new App({ name: 'usage-monitor', version })
 const byId = (id: string) => document.getElementById(id)!
@@ -31,6 +32,10 @@ const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFra
 const exactMoney = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const periods = { daily:'日额度', weekly:'周额度', monthly:'月额度', total:'总额度' }
 const privacy = byId('privacy')
+const analysis = setupAnalysis(async detail => {
+  const result = await app.callServerTool({ name:'read_monitor', arguments:{ detail } }, { timeout:30000 })
+  return result._meta?.detail
+})
 const privacyKey = 'usage-monitor.hide-amounts'
 const paceModeBtn = byId('paceMode') as HTMLButtonElement
 const paceModeKey = 'usage-monitor.pace-mode'
@@ -385,12 +390,16 @@ function draw(snapshot: Snapshot, selected?: string) {
   delete tokenCopy.dataset.mode
   const tokens = byId('tokens') as HTMLButtonElement
   delete tokens.dataset.copied
-  metric('tokens', u?.totalTokens, compact.format, pending.includes('usage'), 'tokenValue')
-  tokens.disabled = u?.totalTokens == null
-  if (u?.totalTokens != null) tokens.title = '点击复制 ' + u.totalTokens.toLocaleString('en-US') + ' 个 Token'
+  metric('tokens', u?.totalTokens, v => (u?.approximateTokens ? '≈' : '') + compact.format(v), pending.includes('usage'), 'tokenValue')
+  tokens.disabled = u?.totalTokens == null || !!u.approximateTokens
+  if (u?.totalTokens != null) tokens.title = u.approximateTokens ? '仅有近似值，无法复制精确用量' : '点击复制 ' + u.totalTokens.toLocaleString('en-US') + ' 个 Token'
   tokens.setAttribute('aria-label', tokens.title)
-  metric('requests', u?.requests, v => v < 10000 ? v.toLocaleString('en-US') : compact.format(v), pending.includes('usage'))
-  if (u?.requests != null) byId('requests').title = u.requests.toLocaleString('en-US')
+  const health = snapshot.health?.data
+  const requests = health?.successRequests ?? health?.totalRequests ?? u?.requests
+  const approximate = health ? health.approximateRequests : u?.approximateRequests
+  byId('requestLabel').textContent = health?.successRequests == null ? '请求次数' : '成功请求'
+  metric('requests', requests, v => (approximate ? '≈' : '') + (v < 10000 ? v.toLocaleString('en-US') : compact.format(v)), pending.includes(snapshot.health ? 'health' : 'usage'))
+  if (health?.successRequests != null) byId('requests').title = '成功 ' + health.successRequests.toLocaleString('en-US') + ' / 全部 ' + health.totalRequests.toLocaleString('en-US')
   metric('cache', rate ? rate.data : u?.cacheRate, percent, pending.includes(rate ? 'rate' : 'usage'))
   const all = quotas.data ?? []
   groups.replaceChildren(...all.map(q => new Option(q.name, q.id)))
@@ -398,12 +407,14 @@ function draw(snapshot: Snapshot, selected?: string) {
   groups.disabled = busy || all.length < 2
   groups.hidden = !all.length
   groups.title = groups.selectedOptions[0]?.text ?? ''
-  const problem = usage.error ?? quotas.error ?? rate?.error
-  const latestAt = Math.max(usage.at ?? 0, quotas.at ?? 0, rate?.at ?? 0) || null
+  const problem = usage.error ?? quotas.error ?? rate?.error ?? snapshot.health?.error ?? u?.costError
+  const latestAt = Math.max(usage.at ?? 0, quotas.at ?? 0, rate?.at ?? 0, snapshot.health?.at ?? 0) || null
   const times: string[] = []
   let hasStale = false
   let hasMissing = false
-  for (const [label, key] of [['用量','usage'],['缓存率','rate'],['额度','quotas']] as const) {
+  byId('healthState').textContent = ''
+  if (u?.costError) times.push('消费不可用')
+  for (const [label, key] of [['用量','usage'],['缓存率','rate'],['请求','health'],['额度','quotas']] as const) {
     const reading = snapshot[key]
     if (!reading) continue
     const updating = pending.includes(key)
@@ -411,7 +422,7 @@ function draw(snapshot: Snapshot, selected?: string) {
     if (status === '旧数据') hasStale = true
     if (status === '不可用') hasMissing = true
     times.push(label + ' ' + time(reading.at) + (status ? ' · ' + status : ''))
-    const markers = key === 'usage' ? '.usageState' : key === 'rate' ? '#rateState' : '#quotaState'
+    const markers = key === 'usage' ? '.usageState' : key === 'rate' ? '#rateState' : key === 'health' ? '#healthState' : '#quotaState'
     for (const marker of document.querySelectorAll<HTMLElement>(markers)) {
       marker.textContent = updating ? '' : status
       marker.title = label + ' ' + time(reading.at) + '（北京时间）'
@@ -426,7 +437,8 @@ function draw(snapshot: Snapshot, selected?: string) {
   setFooter(footerLabel, detailTip, !!(latestAt != null && (pending.length || problem)))
   warning(problem ? errors[problem] : '', !!problem && retryableProblems.has(problem))
   drawAmounts(snapshot, selected)
-  const allUnavailable = !!problem && !u && !quotas.data && (!rate || rate.data == null)
+  analysis.update(snapshot, current?.account?.id, privacy.getAttribute('aria-pressed') === 'true')
+  const allUnavailable = !!problem && !u && !health && !quotas.data && (!rate || rate.data == null)
   setBadge(
     pending.length ? '更新中'
       : allUnavailable ? '暂不可用'
@@ -444,7 +456,7 @@ let logoutTarget: { mode: 'single', account: AccountSummary } | { mode: 'all' } 
 function clearPreviousDay() {
   if (!current?.snapshot) return
   const snapshot = current.snapshot
-  const at = snapshot.usage.at ?? snapshot.quotas.at ?? snapshot.rate?.at
+  const at = snapshot.usage.at ?? snapshot.quotas.at ?? snapshot.rate?.at ?? snapshot.health?.at
   if (at == null || at >= midnight(Date.now())) return
   const empty = { data:null, at:null, error:null }
   current.snapshot = { usage:{ ...empty }, rate:{ ...empty }, quotas:{ ...empty }, pending:['usage','rate','quotas'] }
@@ -661,6 +673,7 @@ async function run(name = 'read_monitor', args: Record<string,unknown> = {}, bac
       return
     }
     current = state
+    analysis.update(undefined)
     syncAccountHeader(state)
     closeSettings()
     byId('stats').hidden = true
@@ -682,7 +695,7 @@ async function run(name = 'read_monitor', args: Record<string,unknown> = {}, bac
     }
     if (current?.snapshot) {
       const snapshot = current.snapshot
-      for (const key of snapshot.pending ?? (name === 'read_monitor' ? ['usage','rate','quotas'] as const : [])) {
+      for (const key of snapshot.pending ?? (name === 'read_monitor' ? ['usage','rate','quotas','health'] as const : [])) {
         const reading = snapshot[key]
         if (reading) reading.error = 'offline'
       }
@@ -720,6 +733,7 @@ function setPrivacy(hidden: boolean) {
   privacy.setAttribute('aria-pressed', String(hidden))
   privacy.title = hidden ? '显示金额' : '隐藏金额'
   if (current?.snapshot) drawAmounts(current.snapshot, current.account?.group)
+  analysis.update(current?.snapshot, current?.account?.id, hidden)
 }
 try { setPrivacy(localStorage.getItem(privacyKey) === 'true') } catch { /* 宿主可能禁用本地存储。 */ }
 privacy.onclick = () => {

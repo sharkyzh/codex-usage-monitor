@@ -157,7 +157,7 @@ test.runIf(supported)('packaged server restores encrypted session, changes group
     expect(await store.readSnapshot({...account,session:'another'})).toBeUndefined()
     const cache = await readFile(join(dir, `snapshot-${account.id}.dat`))
     expect(cache.includes('totalTokens')).toBe(false)
-    const invalid = await client.callTool({name:'read_monitor',arguments:{remaining:4}})
+    const invalid = await client.callTool({name:'read_monitor',arguments:{remaining:5}})
     expect(invalid.isError).toBe(true)
     await client.callTool({name:'select_group',arguments:{id:'two'}})
     expect((await store.read())?.group).toBe('two')
@@ -330,10 +330,15 @@ test.runIf(supported)('multi-account switching, global sync, legacy migration, i
       { id:'a1', name:'开发', enabled:true, dailyLimitUsd:10, dailyUsedUsd:1, weeklyLimitUsd:30, weeklyUsedUsd:31 },
       { id:'a2', name:'不限额', enabled:true }
     ] : ['b1', 'b2'].map(id => ({ id, name: id, enabled: true, dailyLimitUsd: 10, dailyUsedUsd: 1 }))
+    const totalRequests = isAlice ? 10 : 50
+    const totalTokens = isAlice ? 100000 : 500000
     const data = req.url?.includes('groups') ? groups
-      : req.url?.includes('summary')
-        ? (isAlice ? { totalCostUsd: '1.25', totalTokens: '100K', totalRequests: 10 } : { totalCostUsd: '9.50', totalTokens: '500K', totalRequests: 50 })
-        : { cost: { cachedTokenRate: isAlice ? .5 : .9 } }
+      : req.url?.includes('card=health') ? { health:{ totalRequests, successRequests:totalRequests-1,
+        failedRequests:0, cancelledRequests:1, incompleteRequests:0, callerErrorRequests:0, successRate:1, completionRate:(totalRequests-1)/totalRequests } }
+      : req.url?.includes('card=cost') ? { cost:{ totalTokens, inputTokens:totalTokens - 100, outputTokens:100, cachedTokens:isAlice ? 49950 : 449910,
+        estimatedCost:isAlice ? '1.25' : '9.50', cachedTokenRate:isAlice ? .5 : .9, points:[] } }
+      : req.url?.includes('card=performance') ? { performance:{latencyP50Ms:4388,latencyP95Ms:20742.9} }
+      : req.url?.includes('dimension=model') ? { dimension:'model', items:[] } : {}
     res.end(JSON.stringify({ code: 200, data }))
   })
   http.listen(0, '127.0.0.1')
@@ -389,8 +394,9 @@ test.runIf(supported)('multi-account switching, global sync, legacy migration, i
     expect(requests).toEqual([])
     const usage = await call('get_today_usage')
     expect(usage.structuredContent).toMatchObject({
-      accountId:bobId, totalTokens:500000, requests:50, actualCost:9.5, currency:'USD', cacheRate:.9
+      accountId:bobId, totalTokens:500000, requests:50, successRequests:49, inputTokens:499900, actualCost:9.5, currency:'USD', cacheRate:.9
     })
+    expect(usage.structuredContent).not.toHaveProperty('points')
     expect(usage.content).toEqual([{ type:'text', text:JSON.stringify(usage.structuredContent) }])
     expect(requests).toHaveLength(2)
     const quotas = await call('get_quotas', { allAccounts:true })
@@ -418,6 +424,12 @@ test.runIf(supported)('multi-account switching, global sync, legacy migration, i
       snapshot: { usage: { data: { actualCost: 9.5, requests: 50 } } }
     })
     expect(JSON.stringify(bobRead)).not.toContain('cpr_admin_session')
+    const performance = await call('get_today_usage', {detail:'performance'})
+    expect(performance.structuredContent).toMatchObject({detail:{accountId:bobId,performance:{latencyP95Ms:20742.9}}})
+    const models = await call('read_monitor', {detail:'model'})
+    expect(models.content).toEqual([])
+    expect(models._meta?.detail).toMatchObject({accountId:bobId,items:[]})
+    expect((await call('get_today_usage',{detail:'unsupported'})).isError).toBe(true)
 
     // A switch from chat is visible to both panels.
     const switched = await call('set_active_account', { accountId:aliceId })

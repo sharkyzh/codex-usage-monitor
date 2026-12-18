@@ -5,7 +5,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server'
 import { z } from 'zod'
 import { version } from '../package.json'
-import { limiting, Monitor, MonitorError, problemOf, shanghaiDay } from './core'
+import { limiting, Monitor, MonitorError, problemOf, shanghaiDay, type DetailKind, type Problem, type Snapshot } from './core'
 import { providers } from './providers'
 import { AccountStore, passwordPrompt, type Account } from './accounts'
 import type { AccountSummary, PanelState } from './panel'
@@ -70,22 +70,31 @@ async function renew(account: Account) {
   return store.updateLogin(id, { previous: account, session })
 }
 
-async function readAccount(account: Account, scope: 'all' | 'usage' | 'quotas', force = false, remaining?: number) {
-  const first = await readSnapshot(account, scope, force, remaining)
-  if (first.error !== 'expired' || !account.password) return first
+async function withSession<T>(account: Account, read: (current: Account, retry: boolean) => Promise<T>): Promise<T | { error:Problem }> {
+  let current = account
+  let retry = false
   try {
-    const renewed = await renew(account)
-    // Wait for all requested metrics so a second 401 cannot restart login on a panel poll.
-    const retry = await readSnapshot(renewed, scope, true)
-    if (retry.error === 'expired' && renewed.password) {
-      await store.updateLogin(renewed.id, { previous: renewed, forget: true })
+    while (true) {
+      try { return await read(current,retry) }
+      catch (e) {
+        if (problemOf(e) !== 'expired') throw e
+        if (monitors.get(current.id)?.session === current.session) monitors.delete(current.id)
+        await store.clearSnapshot(current)
+        if (!current.password) throw e
+        if (retry) {
+          await store.updateLogin(current.id, { previous:current, forget:true })
+          throw e
+        }
+        current = await renew(current)
+        retry = true
+      }
     }
-    return retry
   } catch (e) { return { error: problemOf(e) } }
 }
 
-async function readSnapshot(account: Account, scope: 'all' | 'usage' | 'quotas', force: boolean, remaining?: number) {
-  try {
+async function readAccount(saved: Account, scope: 'all' | 'usage' | 'quotas', force = false, remaining?: number):
+  Promise<{ snapshot:Snapshot, error?:never } | { snapshot?:never, error:Problem }> {
+  return withSession(saved, async (account, retry) => {
     let current = monitors.get(account.id)
     if (!current || current.session !== account.session) {
       const source = adapter(account.provider).connect(account.session)
@@ -93,21 +102,15 @@ async function readSnapshot(account: Account, scope: 'all' | 'usage' | 'quotas',
       current = { session: account.session, monitor: new Monitor(source, cached), savedAt: 0 }
       monitors.set(account.id, current)
     }
-    const snapshot = await current.monitor.read(force, Date.now(), remaining, scope)
-    const newest = Math.max(snapshot.usage.at ?? 0, snapshot.quotas.at ?? 0, snapshot.rate?.at ?? 0)
+    // Wait for all requested metrics after renewal so polling cannot restart login.
+    const snapshot = await current.monitor.read(force || retry, Date.now(), retry ? undefined : remaining, scope)
+    const newest = Math.max(snapshot.usage.at ?? 0, snapshot.quotas.at ?? 0, snapshot.rate?.at ?? 0, snapshot.health?.at ?? 0)
     if (!snapshot.pending && monitors.get(account.id) === current && newest > current.savedAt) {
       await store.saveSnapshot(account, snapshot).then(() => { current.savedAt = newest })
         .catch(() => console.error('[usage-monitor] cache write failed'))
     }
     return { snapshot }
-  } catch (e) {
-    const error = problemOf(e)
-    if (error === 'expired') {
-      monitors.delete(account.id)
-      await store.clearSnapshot(account)
-    }
-    return { error }
-  }
+  })
 }
 
 async function respond(get: () => Promise<PanelState>) {
@@ -128,10 +131,25 @@ registerAppTool(server, 'show_monitor', {
 }, async () => ({ content: [{ type: 'text', text: '请在用量面板中查看统计。' }] }))
 
 const appOnly = { ui: { visibility: ['app'] as ['app'] } }
+const detailField = z.enum(['performance','model','lastHour']).optional()
+async function readDetail(account: Account, kind: DetailKind) {
+  const at = Date.now()
+  return withSession(account, async a => {
+    const source = adapter(a.provider).connect(a.session)
+    if (!source.getDetail) throw new MonitorError('invalid')
+    return { ...await source.getDetail(new Date(at), kind), at, accountId:a.id }
+  })
+}
 registerAppTool(server, 'read_monitor', {
-  title: '读取用量', inputSchema: { force: z.boolean().optional(), remaining: z.int().min(0).max(3).optional() },
+  title: '读取用量', inputSchema: { force: z.boolean().optional(), remaining: z.int().min(0).max(4).optional(), detail:detailField },
   annotations: { readOnlyHint: true }, _meta: appOnly
-}, ({ force, remaining }) => respond(() => state(force, remaining)))
+}, async ({ force, remaining, detail }) => {
+  if (!detail) return respond(() => state(force, remaining))
+  try {
+    const account = await store.read()
+    return { content:[], _meta:{ detail:account ? await readDetail(account, detail) : { error:'expired' } } }
+  } catch (e) { return { content:[], _meta:{detail:{error:problemOf(e)}} } }
+})
 
 const field = z.string().trim().min(1).max(256).regex(/^[^\p{Cc}\p{Cf}]+$/u)
 const accountIdField = z.string().regex(/^[0-9a-f]{16}$/)
@@ -224,24 +242,29 @@ server.registerTool('set_active_account', {
 const queryFields = { accountId: accountIdField.optional(), force: z.boolean().optional() }
 server.registerTool('get_today_usage', {
   title: '查询今日用量',
-  description: '按北京时间查询当前账号或指定 accountId 的今日 Token、请求数、实际消费和缓存率（0 到 1）。force 可强制刷新。usageError 或 cacheRateError 非空时，对应数值为旧数据或缺失。查询不切换账号。',
-  inputSchema: queryFields, annotations: { readOnlyHint: true }
-}, ({ accountId, force }) => chat(async () => {
+  description: '按北京时间查询今日 Token、成本、缓存率、总请求 requests 及成功请求 successRequests。approximate 标志表示近似值。detail 可选 lastHour（滚动一小时）、performance（延迟）、model（模型热点）。force 强制刷新。各项 Error 非空表示旧值或缺失。查询不切换账号。',
+  inputSchema: { ...queryFields, detail:detailField }, annotations: { readOnlyHint: true }
+}, ({ accountId, force, detail }) => chat(async () => {
   const { activeId, accounts } = await store.readState()
   pruneMonitors(accounts)
   const account = accounts.find(a => a.id === (accountId ?? activeId))
   if (!account) return { error: accountId ? 'account_not_found' : 'not_signed_in' }
   const { snapshot, error } = await readAccount(account, 'usage', force)
   if (!snapshot) return { error }
-  const { usage, rate } = snapshot
+  const { usage, rate, health } = snapshot
+  const { points: _costPoints, ...cost } = usage.data ?? {}
+  const { points: _requestPoints, totalRequests, ...counts } = health?.data ?? {}
   return {
-    accountId: account.id, date: shanghaiDay(usage.at ?? rate?.at ?? Date.now()),
-    totalTokens: usage.data?.totalTokens ?? null, requests: usage.data?.requests ?? null,
+    accountId: account.id, date: shanghaiDay(usage.at ?? health?.at ?? rate?.at ?? Date.now()),
+    ...cost, ...counts,
+    totalTokens: usage.data?.totalTokens ?? null, requests: totalRequests ?? usage.data?.requests ?? null,
     actualCost: usage.data?.actualCost ?? null, currency: usage.data?.currency ?? null,
     cacheRate: rate ? rate.data : usage.data?.cacheRate ?? null,
     usageAt: usage.at, usageError: usage.error, cacheRateAt: rate ? rate.at : usage.at,
     cacheRateError: rate ? rate.error : usage.error,
-    error: !usage.data && rate?.data == null ? usage.error ?? rate?.error : null
+    healthAt: health?.at ?? null, healthError: health?.error ?? null,
+    ...(detail ? { detail:await readDetail(account, detail) } : {}),
+    error: !usage.data && rate?.data == null && !health?.data ? usage.error ?? rate?.error ?? health?.error : null
   }
 }))
 

@@ -1,6 +1,6 @@
 {
   "name": "usage-monitor",
-  "version": "0.0.19",
+  "version": "0.0.20",
   "description": "查看 Codex Proxy RS 今日用量和分组额度。",
   "mcpServers": "./.mcp.json",
   "interface": {

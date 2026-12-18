@@ -206,7 +206,7 @@
         </div>
         <dl class="metrics">
           <div class="metric-tokens"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>Token 用量</dt><dd><button id="tokens" type="button" class="loading" disabled><span id="tokenValue">--</span><svg class="copy-hint" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><svg class="copy-done" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></button><small id="tokenCopy" role="status"></small></dd></div>
-          <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg>请求次数</dt><dd><span id="requests" class="loading">--</span></dd></div>
+          <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg><span id="requestLabel">请求次数</span></dt><dd><span id="requests" class="loading">--</span><small id="healthState"></small></dd></div>
           <div><dt title="Token 缓存率"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"/></svg><span><span class="cachePrefix">Token </span>缓存率</span></dt><dd><span id="cache" class="loading">--</span><small id="rateState"></small></dd></div>
         </dl>
       </div>
@@ -245,6 +245,18 @@
           </details>
         </div>
       </div>
+      <details class="analysis" id="analysis" open hidden>
+        <summary>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18M7 15l4-6 4 4 6-9"/></svg>
+          用量分析<span id="analysisTime"></span>
+          <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>
+        </summary>
+        <div class="choices" role="group" aria-label="分析内容">
+          <button type="button">趋势</button><button type="button">用量</button><button type="button">成本</button>
+          <button type="button">健康</button><button type="button">热点</button>
+        </div>
+        <div class="insight"></div>
+      </details>
       <footer><span id="footerWrap"><span id="footerText"></span><svg class="footer-info" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 10v6m0-9h.01"/></svg></span></footer>
     </section>
     <form hidden>

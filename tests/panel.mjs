@@ -83,6 +83,11 @@ try {
         }
         const active = window.accounts.find(a => a.id === window.activeId)
         if (active) {
+          if (params.arguments.detail) {
+            const detail = { accountId:active.id, at:Date.now(), ...window.insights[params.arguments.detail] }
+            event.source.postMessage({jsonrpc:'2.0',id,result:{content:[],_meta:{detail}}},'*')
+            return
+          }
           panel.account = { ...active }
           panel.accounts = window.accounts.map(a => ({ ...a }))
           const at = Date.now()
@@ -96,6 +101,10 @@ try {
               {id:'other',name:'模拟分组 Plus',windows:[{period:'weekly',used:123,limit:100,resetsAt:null}]},
               {id:'unlimited',name:'一个用于检查窄面板显示的超长分组名称',windows:[]}
             ] }
+          }
+          if (window.insights) {
+            Object.assign(panel.snapshot.usage.data,window.insights.cost)
+            panel.snapshot.health = {at,error:null,data:window.insights.health}
           }
           if (window.multiPeriod) panel.snapshot.quotas.data[0].windows.push({period:'weekly',used:75,limit:200,resetsAt:'2026-12-20T16:00:00Z'})
           if (window.progressive && params.name === 'read_monitor' && !params.arguments.remaining) {
@@ -706,6 +715,60 @@ try {
   assert.equal(await el('#palettes :checked').inputValue(),'sea')
   assert.equal(await accent(),colors.get('sea'))
   assert.equal(await el('#glass').getAttribute('aria-checked'),'true')
+  await page.evaluate(() => {
+    window.expired = false
+    const bucket = new Date(Date.now()-900000).toISOString()
+    window.insights = {
+      cost:{totalTokens:146842963,inputTokens:146436210,outputTokens:406753,cachedTokens:143179161,
+        cacheSavings:1609.362604,noCacheCost:1756.9916198,tierPremium:48.9836196,
+        points:[{bucket,totalTokens:2656284,inputTokens:2649505,cachedTokens:2587222,estimatedCost:1.7528472}]},
+      health:{totalRequests:1650,successRequests:1643,successRate:1,completionRate:1643/1650,points:[{bucket,totalRequests:28}]},
+      performance:{performance:{latencyP95Ms:20742.9}},
+      lastHour:{lastHour:{totalTokens:1234567,actualCost:2,requests:12}},
+      model:{items:[{name:'<i>model</i>',requestShare:1,estimatedCost:123.4321,totalTokens:123}]}
+    }
+  })
+  await el('#address').fill('https://test.invalid')
+  await el('#username').fill('insights')
+  await el('#login').click()
+  await el('.chart').waitFor()
+  assert.equal(await el('#requests').innerText(),'1,643')
+  assert.equal(await el('#requestLabel').innerText(),'成功请求')
+  await el('#tokens').click()
+  assert.equal(await frame.evaluate(()=>window.copied),'146842963')
+  assert.equal(await page.evaluate(()=>calls.filter(c=>c.arguments.detail).length),0)
+  await el('.chart').press('ArrowRight')
+  assert.match(await el('.tip').innerText(),/2,656,284/)
+  assert.match(await el('.tip').innerText(),/28/)
+  await el('.load-detail').click()
+  await el('.insight').getByText('1,234,567').waitFor()
+  const tab = name => el('.choices').getByRole('button',{name}).click()
+  await tab('用量')
+  assert.match(await el('.insight').innerText(),/3,257,049/)
+  await tab('成本')
+  assert.match(await el('.insight').innerText(),/1,609.36/)
+  await el('#privacy').click()
+  assert.doesNotMatch(await el('#analysis').evaluate(n=>n.outerHTML),/1,609|1,756|48.98/)
+  await tab('健康')
+  await el('.insight').getByText('20.74 秒').waitFor()
+  await tab('热点')
+  await el('.insight').getByText('<i>model</i>').waitFor()
+  assert.doesNotMatch(await el('.insight').evaluate(n=>n.outerHTML),/123.4321|<i>model/)
+  await el('#privacy').click()
+  assert.match(await el('.insight').innerText(),/123.4321/)
+  await tab('趋势')
+  for (const width of [320,392,984]) {
+    await page.setViewportSize({width,height:900})
+    assert.ok(await frame.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  }
+  await el('#analysis summary').click()
+  await frame.waitForFunction(()=>localStorage.getItem('usage-monitor.analysis-open')==='false')
+  await frame.goto('https://test.invalid/ui')
+  await el('#analysis').waitFor()
+  assert.equal(await el('#analysis').evaluate(n=>n.open),false)
+  await el('#analysis summary').click()
+  await el('.chart').waitFor()
+  await page.evaluate(()=>{window.accounts=[];window.activeId='';delete window.insights})
   await page.addInitScript(() => {
     if (window.top !== window) Object.defineProperty(window,'localStorage',{
       get() { throw new DOMException('Storage disabled','SecurityError') }

@@ -3,7 +3,63 @@ export interface Usage {
   requests: number | null
   cacheRate: number | null
   actualCost: number | null
+  costError?: Problem
   currency: string
+  approximateTokens?: boolean
+  approximateRequests?: boolean
+  inputTokens?: number
+  outputTokens?: number
+  cachedTokens?: number
+  cacheWriteTokens?: number
+  cacheHitRequestRate?: number | null
+  standardCost?: number | null
+  noCacheCost?: number | null
+  cacheSavings?: number | null
+  tierPremium?: number | null
+  costPerRequest?: number | null
+  costPerSuccessfulRequest?: number | null
+  tokensPerRequest?: number | null
+  coverageRate?: number | null
+  points?: CostPoint[]
+}
+export interface CostPoint {
+  bucket: string
+  totalTokens: number
+  inputTokens: number
+  cachedTokens: number
+  estimatedCost: number | null
+}
+export interface Health {
+  totalRequests: number
+  approximateRequests?: boolean
+  successRequests?: number
+  failedRequests?: number
+  cancelledRequests?: number
+  incompleteRequests?: number
+  callerErrorRequests?: number
+  successRate?: number | null
+  completionRate?: number | null
+  points?: { bucket: string, totalRequests: number }[]
+}
+export interface Diagnostic {
+  name: string
+  requestCount: number
+  successCount: number
+  requestShare: number
+  estimatedCost: number | null
+  costIncomplete: boolean
+  totalTokens: number
+  latencyP95Ms: number | null
+  firstTokenP95Ms: number | null
+  errorCount: number
+  nonCompletionCount: number
+  retryCount: number
+}
+export type DetailKind = 'performance' | 'model' | 'lastHour'
+export interface Detail {
+  performance?: { latencyP50Ms: number | null, latencyP95Ms: number | null, latencyP99Ms: number | null, latencyCoverage: number | null }
+  items?: Diagnostic[]
+  lastHour?: { startTime: string, endTime: string, totalTokens: number, actualCost: number | null, requests: number }
 }
 export interface QuotaWindow {
   period: 'daily' | 'weekly' | 'monthly' | 'total'
@@ -19,7 +75,9 @@ export interface Quota {
 
 export interface IUsageProvider {
   getToday(now: Date): Promise<Usage>
-  getCacheRate?(now: Date): Promise<number>
+  getCacheRate?(now: Date): Promise<number | null>
+  getHealth?(now: Date): Promise<Health>
+  getDetail?(now: Date, kind: DetailKind): Promise<Detail>
   getQuotas(): Promise<Quota[]>
 }
 
@@ -45,8 +103,10 @@ export interface Snapshot {
   usage: Reading<Usage>
   quotas: Reading<Quota[]>
   rate?: Reading<number>
-  pending?: ('usage' | 'rate' | 'quotas')[]
+  health?: Reading<Health>
+  pending?: Metric[]
 }
+type Metric = 'usage' | 'rate' | 'health' | 'quotas'
 export function limiting(group?: Quota) {
   const remaining = (w: QuotaWindow) => Math.max(0, w.limit - w.used)
   return group?.windows.reduce<QuotaWindow | undefined>((best, w) =>
@@ -144,7 +204,7 @@ class Cache<T> {
   value = empty<T>()
   next = 0
 
-  async read(now: number, interval: number, get: () => Promise<T>) {
+  async read(now: number, interval: number, get: () => Promise<T | null>) {
     try {
       this.value = { data: await get(), at: now, error: null }
       this.next = now + interval
@@ -160,16 +220,19 @@ export class Monitor {
   private usage = new Cache<Usage>()
   private quotas = new Cache<Quota[]>()
   private rate = new Cache<number>()
-  private pending = new Map<'usage' | 'rate' | 'quotas', Promise<void>>()
+  private health = new Cache<Health>()
+  private pending = new Map<Metric, Promise<void>>()
   private day?: string
 
   constructor(private readonly provider: IUsageProvider, cached?: Snapshot) {
     if (cached) {
-      const at = cached.usage.at ?? cached.rate?.at ?? cached.quotas.at
+      const at = cached.usage.at ?? cached.rate?.at ?? cached.quotas.at ?? cached.health?.at
       if (at != null) this.day = shanghaiDay(at)
-      this.usage.value = cached.usage
+      // Snapshots written before precision flags cannot distinguish rounded totals.
+      if (!provider.getHealth || cached.health) this.usage.value = cached.usage
       this.quotas.value = cached.quotas
       if (cached.rate) this.rate.value = cached.rate
+      if (cached.health) this.health.value = cached.health
     }
   }
 
@@ -181,10 +244,11 @@ export class Monitor {
       this.usage = new Cache()
       this.quotas = new Cache()
       this.rate = new Cache()
+      this.health = new Cache()
       this.pending = new Map()
     }
     const pending = this.pending
-    const start = <T>(key: 'usage' | 'rate' | 'quotas', cache: Cache<T>, interval: number, get: () => Promise<T>) => {
+    const start = <T>(key: Metric, cache: Cache<T>, interval: number, get: () => Promise<T | null>) => {
       if (!pending.has(key) && (force || now >= cache.next)) {
         pending.set(key, cache.read(now, interval, get).finally(() => { pending.delete(key) }))
       }
@@ -195,15 +259,25 @@ export class Monitor {
     if (scope !== 'quotas' && this.provider.getCacheRate) {
       start('rate', this.rate, 60000, () => this.provider.getCacheRate!(date))
     }
+    if (scope !== 'quotas' && this.provider.getHealth) {
+      start('health', this.health, 60000, () => this.provider.getHealth!(date))
+    }
     if (remaining === undefined) await Promise.all(pending.values())
     else if (pending.size && (remaining === pending.size ||
-      (!remaining && !this.usage.value.at && !this.quotas.value.at && !this.rate.value.at))) {
+      (!remaining && !this.usage.value.at && !this.quotas.value.at && !this.rate.value.at && !this.health.value.at))) {
       await Promise.race(pending.values())
     }
-    if ([this.usage.value.error, this.quotas.value.error, this.rate.value.error].includes('expired')) {
+    if ([this.usage.value.error, this.quotas.value.error, this.rate.value.error, this.health.value.error].includes('expired')) {
       throw new MonitorError('expired')
     }
     const snapshot: Snapshot = { usage: this.usage.value, quotas: this.quotas.value }
+    if (this.provider.getHealth) {
+      snapshot.health = this.health.value
+      const health = snapshot.health.data
+      if (health && snapshot.usage.data) snapshot.usage = { ...snapshot.usage, data: {
+        ...snapshot.usage.data, requests: health.totalRequests, approximateRequests: health.approximateRequests
+      } }
+    }
     if (this.provider.getCacheRate) {
       snapshot.rate = this.rate.value
       const data = snapshot.usage.data

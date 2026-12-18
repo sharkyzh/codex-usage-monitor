@@ -18,7 +18,7 @@ test('prefers logical requests and preserves cost, unavailable metrics and zero'
 })
 test('legacy counts accept K/M/B and require whole safe numbers', () => {
   expect(mapUsage({ ...raw, totalRequests:'13.1K', totalTokens:'2.9m' }, null))
-    .toMatchObject({ requests:13100, totalTokens:2900000 })
+    .toMatchObject({ requests:13100, totalTokens:2900000, approximateTokens:true, approximateRequests:true })
   expect(mapUsage({ ...raw, totalTokens:'1.001B' }, null).totalTokens).toBe(1001000000)
   for (const value of ['0.0001K','1T','999999999B']) {
     expect(() => mapUsage({ ...raw, totalTokens:value }, null)).toThrow()
@@ -80,6 +80,62 @@ test('loopback fixture uses the session cookie and Shanghai boundaries without l
     mode = 302
     await expect(api.getQuotas()).rejects.toMatchObject({ problem:'offline' })
     expect(seen.some(s => s.url.pathname === '/redirect')).toBe(false)
+  } finally { server.close() }
+})
+test('personal cards preserve precision, share a fetch, handle missing costs and isolate outages', async () => {
+  const urls: URL[] = []
+  let mode = 'normal'
+  const server = createServer((req,res) => {
+    const url = new URL(req.url!, 'http://localhost')
+    urls.push(url)
+    const card = url.searchParams.get('card')
+    const bucket = '2026-12-18T02:15:00Z'
+    if ((mode === 'busy' && card === 'health') || (mode === 'mixed' && !card)) { res.writeHead(429).end(); return }
+    const data = card === 'health' ? { health:{
+      totalRequests:1650, successRequests:1643, failedRequests:0, cancelledRequests:5, incompleteRequests:1,
+      callerErrorRequests:0, successRate:1, completionRate:1643/1650, points:[{bucket,totalRequests:28}]
+    }} : card === 'cost' ? { cost:{
+      totalTokens:146842963, inputTokens:146436210, outputTokens:406753, cachedTokens:143179161,
+      estimatedCost:'147.6290158', coverage:{known:1643,unknown:mode==='partial'?1:0,partial:0},
+      costs: mode==='mixed' ? [{currency:'EUR'}] : [{currency:'USD'}],
+      cacheSavings:'1609.362604', points:[{bucket,totalTokens:2656284,inputTokens:2649505,cachedTokens:2587222,estimatedCost:'1.7528472'}]
+    }} : card === 'performance' ? {performance:{latencyP95Ms:20742.9,latencyCoverage:0.995}}
+      : url.pathname.endsWith('diagnostics') ? { dimension:'model', items:[{name:'model-a',key:'private',requestCount:5,
+        successCount:4,requestShare:1,estimatedCost:'1.2',costIncomplete:false,totalTokens:42,errorCount:0,nonCompletionCount:1,retryCount:0}] }
+      : {totalCostUsd:'148',totalRequests:'1.6K',totalTokens:'146.8M'}
+    res.end(JSON.stringify({code:200,data}))
+  })
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  try {
+    const root = 'http://127.0.0.1:'+(server.address() as AddressInfo).port
+    const api = proxy.connect(JSON.stringify({root,cookie:'cpr_admin_session=test',expiresAt:'2099-01-01T00:00:00Z'}))
+    const monitor = new Monitor(api)
+    const now = Date.parse('2026-12-18T12:07:22.654Z')
+    const s = await monitor.read(true,now,undefined,'usage')
+    expect(urls.map(u=>u.searchParams.get('card')).sort()).toEqual(['cost','health'])
+    expect(urls.every(u=>u.searchParams.get('personal')==='true' && u.searchParams.get('startTime')==='2026-12-17T16:00:00.000Z')).toBe(true)
+    expect(s.usage.data).toMatchObject({totalTokens:146842963,requests:1650,actualCost:147.6290158,cacheSavings:1609.362604,cacheRate:143179161/146436210})
+    expect(s.health?.data).toMatchObject({successRequests:1643,completionRate:1643/1650,successRate:1})
+    expect(s.usage.data?.points?.[0].bucket).toBe(s.health?.data?.points?.[0].bucket)
+    mode='partial'
+    expect((await monitor.read(true,now+1,undefined,'usage')).usage.data).toMatchObject({totalTokens:146842963,actualCost:148})
+    mode='busy'
+    const stale = await monitor.read(true,now+2,undefined,'usage')
+    expect(stale.health).toMatchObject({at:now+1,error:'busy',data:{successRequests:1643}})
+    expect(stale.usage).toMatchObject({at:now+2,error:null})
+    mode='mixed'
+    const mixed = await monitor.read(true,now+3,undefined,'usage')
+    expect(mixed.usage.data).toMatchObject({totalTokens:146842963,actualCost:null,cacheSavings:null,costError:'busy'})
+    expect(mixed.usage.data?.points?.[0].estimatedCost).toBeNull()
+    mode='normal'
+    expect(await api.getDetail!(new Date(now),'performance')).toMatchObject({performance:{latencyP95Ms:20742.9}})
+    expect(urls.at(-1)?.searchParams.get('metric')).toBe('total')
+    const models = await api.getDetail!(new Date(now),'model')
+    expect(models.items?.[0].name).toBe('model-a')
+    expect(models.items?.[0]).not.toHaveProperty('key')
+    expect((await api.getDetail!(new Date(now),'lastHour')).lastHour).toMatchObject({requests:1650,totalTokens:146842963})
+    expect(urls.slice(-2).every(u=>u.searchParams.get('startTime')==='2026-12-18T11:07:22.654Z')).toBe(true)
   } finally { server.close() }
 })
 function deferred<T>() {

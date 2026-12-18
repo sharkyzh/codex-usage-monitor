@@ -522,3 +522,59 @@ dialog form h2{display:none}
   .swatch{forced-color-adjust:none}
   .picker label:has(:checked),#accountMenu .menu-account[aria-checked=true],.saved-pick[aria-current=true]{border:2px solid Highlight}
 }
+
+.analysis{grid-column:1/-1;min-width:0;border:1px solid var(--line);background:var(--base);border-radius:var(--radius);padding:0 clamp(14px,3vw,28px)}
+[data-glass] .analysis{background:var(--film);border-color:var(--edge);box-shadow:var(--rim);backdrop-filter:blur(22px) saturate(135%)}
+.analysis summary{min-height:56px;color:var(--ink);font-size:15px;font-weight:600;gap:9px}
+.analysis summary>svg:first-child{color:var(--accent);width:20px;height:20px}
+.analysis summary .chev{color:var(--muted)}
+.analysis[open] summary .chev{transform:rotate(90deg)}
+.analysis summary span{margin-left:auto;color:var(--muted);font-size:12px;font-weight:400}
+.choices{display:flex;gap:clamp(12px,3vw,30px);border-bottom:1px solid var(--line)}
+.analysis button{font-size:14px;padding:8px 1px 11px;border:0;background:none;border-radius:0;position:relative;color:var(--muted)}
+.choices button[aria-pressed=true]{font-weight:650;color:var(--accent)}
+.choices button[aria-pressed=true]:after{content:'';height:3px;background:currentColor;border-radius:2px;position:absolute;bottom:-1px;inset-inline:0}
+.analysis button:hover{color:var(--accent)}
+.insight{padding:18px 0 20px}
+.controls{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.segments{display:flex;gap:2px;padding:3px;background:color-mix(in srgb,var(--ink) 6%,transparent);border-radius:11px}
+.segments button{font-size:12px;border-radius:8px;padding:4px 12px}
+.segments button[aria-pressed=true]{background:var(--base);color:var(--accent);font-weight:600;box-shadow:0 1px 4px #0018481a}
+.analysis small,.spanInfo{color:var(--muted);font-size:12px}
+.chart{position:relative;margin:20px 0 12px 39px;height:144px;touch-action:pan-y}
+.plot{height:100%;position:relative;display:flex;align-items:flex-end}
+.plot i{flex:1;height:var(--h);border-radius:3px 3px 1px 1px;background:linear-gradient(var(--accent),var(--water));opacity:.78;margin:0 .19%;min-width:0}
+.plot i.sel{opacity:1;background:var(--peak)}
+.axis{position:absolute;inset:0 0 auto 0;border-top:1px dashed var(--line);pointer-events:none}
+.axis span{position:absolute;right:calc(100% + 8px);top:-9px;font-size:11px;color:var(--muted)}
+.xaxis{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-left:39px}
+.info{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;font-size:13px;margin-top:18px}
+.info strong{font-size:16px;margin-left:6px;font-weight:600}
+.info small{margin-right:6px}
+.tip{background:var(--base);position:absolute;border-radius:10px;box-shadow:0 4px 22px #071f4733;padding:10px 13px;z-index:2;pointer-events:none;min-width:156px;font-size:12px;top:-8px}
+.tip div,.rows div{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.tip div{margin-top:5px}
+.rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 36px}
+.rows div{color:var(--muted);padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+.rows b,.info strong{color:var(--ink);font-size:15px;font-weight:600}
+.highlight{display:flex;gap:10px 30px;flex-wrap:wrap;align-items:baseline;font-size:13px;color:var(--muted)}
+.highlight b{color:var(--ink);font-size:20px;margin-left:6px;font-weight:600}
+.split{height:9px;border-radius:6px;background:var(--line);overflow:hidden;margin:12px 0}
+.split div{height:100%;background:linear-gradient(90deg,var(--accent),var(--water));border-radius:6px}
+.analysis p{font-size:12px;color:var(--muted);margin-top:14px}
+@media(max-width:719px){.analysis{margin-top:14px}.chart{height:115px}.rows{grid-template-columns:1fr}.choices{justify-content:space-between;gap:3px}.choices button{font-size:13px}.analysis summary{min-height:49px;font-size:14px}.segments button{padding:4px 8px}.highlight{gap:5px 18px}.highlight b{font-size:17px}.info{margin-top:12px}.analysis .controls small{display:none}.insight{padding:13px 0 16px}}
+@media(max-width:365px){.choices button{font-size:12px}.analysis summary span{font-size:11px}.segments button{padding:4px 6px}}
+
+.analysis .load-detail{color:var(--accent);font-size:13px;padding:8px 0}
+.analysis .rows div,.analysis .highlight{overflow-wrap:anywhere;min-width:0}
+.analysis .rows b{text-align:right}
+.analysis .info small{display:inline-block}
+.analysis .tip{font-size:12px;text-align:left}
+.analysis .chart:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+.analysis .plot i.sel{background:var(--ink)}
+.analysis .controls{justify-content:space-between}
+.analysis .segments{flex-wrap:wrap}
+.analysis .hotspot{margin-top:16px}
+#tokens:disabled:not(.loading){cursor:default;opacity:1}
+@media(min-width:720px){body:has(.analysis[open]:not([hidden])){padding-block:16px}main:has(.analysis[open]:not([hidden])){padding-top:0}}
+@media(forced-colors:active){.analysis .plot i,.analysis .split div{forced-color-adjust:none;background:Highlight}.analysis .plot i.sel{background:CanvasText}}
